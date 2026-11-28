@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /account
+Disallow: /checkout
+Disallow: /cart
+
+# Replace with your real domain:
+Sitemap: https://www.yourshop.com/sitemap.xml
