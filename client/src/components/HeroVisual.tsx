@@ -31,7 +31,9 @@ export function StaticHero() {
 
 export function HeroVisual() {
   const [use3D, setUse3D] = useState(false);
-  useEffect(() => setUse3D(canUse3D()), []);
+  useEffect(() => {
+    setUse3D(canUse3D());
+  }, []);
   if (!use3D) return <StaticHero />;
   return (
     <Suspense fallback={<StaticHero />}>
