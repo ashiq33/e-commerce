@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { OrderDetails } from '@/components/OrderTimeline';
 import { Button } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
@@ -25,7 +25,7 @@ export default function Account() {
       </div>
 
       {user.role !== 'CUSTOMER' ? (
-        <p className="mt-10 bg-white p-6 text-sm">You are signed in as staff ({user.role.replace('_', ' ').toLowerCase()}). <a href="/admin" className="ml-1 underline">Open the admin dashboard</a></p>
+        <p className="mt-10 bg-white p-6 text-sm">You are signed in as staff ({user.role.replace('_', ' ').toLowerCase()}). <Link to="/admin" className="ml-1 underline">Open the admin dashboard</Link></p>
       ) : (
         <section className="mt-10">
           <h2 className="mb-4 text-2xl">My orders</h2>
