@@ -22,50 +22,76 @@ function Header() {
   const [menu, setMenu] = useState(false);
   const [mobileSearch, setMobileSearch] = useState(false);
   const loc = useLocation();
-  useEffect(() => { setMenu(false); setMobileSearch(false); }, [loc.pathname]);
+
+  useEffect(() => {
+    setMenu(false);
+    setMobileSearch(false);
+  }, [loc.pathname, loc.search]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
 
   const link = ({ isActive }: { isActive: boolean }) => cn('relative py-2 text-sm tracking-wide hover:text-gold-dark', isActive && 'text-gold-dark');
   const links = (
     <>
-      <NavLink to="/" end className={link}>Home</NavLink>
-      <NavLink to="/products" end className={link}>All Products</NavLink>
-      {nav?.categories.map((c) => <NavLink key={c.id} to={`/category/${c.slug}`} className={link}>{c.name}</NavLink>)}
-      {nav?.links.map((l) => <NavLink key={l.id} to={l.href} className={link}>{l.label}</NavLink>)}
+      <NavLink to="/" end className={link} onClick={() => setMenu(false)}>Home</NavLink>
+      <NavLink to="/products" end className={link} onClick={() => setMenu(false)}>All Products</NavLink>
+      {nav?.categories.map((c) => <NavLink key={c.id} to={`/category/${c.slug}`} className={link} onClick={() => setMenu(false)}>{c.name}</NavLink>)}
+      {nav?.links.map((l) => <NavLink key={l.id} to={l.href} className={link} onClick={() => setMenu(false)}>{l.label}</NavLink>)}
     </>
   );
 
   return (
-    <header className="sticky top-0 z-40 border-b border-charcoal/10 bg-ivory/95 backdrop-blur">
-      <div className="container-x flex h-16 items-center gap-4">
-        <button className="lg:hidden" aria-label="Open menu" onClick={() => setMenu(true)}><Menu className="h-6 w-6" /></button>
-        <Link to="/" aria-label="Home"><Logo /></Link>
-        <SearchBox className="mx-auto hidden max-w-xl flex-1 lg:block" />
-        <div className="ml-auto flex items-center gap-1 sm:gap-3">
-          <button className="p-2 lg:hidden" aria-label="Search" onClick={() => setMobileSearch((v) => !v)}><Search className="h-5 w-5" /></button>
-          <Link to={user ? '/account' : '/login'} className="p-2" aria-label="My account"><User className="h-5 w-5" /></Link>
-          <Link to="/cart" className="relative p-2" aria-label={`Cart, ${count} items`}>
-            <ShoppingBag className="h-5 w-5" />
-            {count > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-semibold text-charcoal">{count}</span>}
-          </Link>
+    <>
+      <header className="sticky top-0 z-40 border-b border-charcoal/10 bg-ivory/95 backdrop-blur">
+        <div className="container-x flex h-16 items-center gap-4">
+          <button type="button" className="p-1 lg:hidden" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}><Menu className="h-6 w-6" /></button>
+          <Link to="/" aria-label="Home"><Logo /></Link>
+          <SearchBox className="mx-auto hidden max-w-xl flex-1 lg:block" />
+          <div className="ml-auto flex items-center gap-1 sm:gap-3">
+            <button type="button" className="p-2 lg:hidden" aria-label="Search" onClick={() => setMobileSearch((v) => !v)}><Search className="h-5 w-5" /></button>
+            <Link to={user ? '/account' : '/login'} className="p-2" aria-label={user ? 'My account' : 'Sign in'}><User className="h-5 w-5" /></Link>
+            <Link to="/cart" className="relative p-2" aria-label={`Cart, ${count} items`}>
+              <ShoppingBag className="h-5 w-5" />
+              {count > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-semibold text-charcoal">{count}</span>}
+            </Link>
+          </div>
         </div>
-      </div>
-      {mobileSearch && <div className="container-x pb-3 lg:hidden"><SearchBox onDone={() => setMobileSearch(false)} /></div>}
-      <nav className="container-x hidden items-center justify-center gap-7 pb-1 lg:flex" aria-label="Main">{links}</nav>
+        {mobileSearch && <div className="container-x pb-3 lg:hidden"><SearchBox onDone={() => setMobileSearch(false)} /></div>}
+        <nav className="container-x hidden items-center justify-center gap-7 pb-1 lg:flex" aria-label="Main">{links}</nav>
+      </header>
 
       {menu && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-charcoal/50" onClick={() => setMenu(false)} />
-          <div className="absolute left-0 top-0 flex h-full w-72 flex-col gap-1 overflow-auto bg-ivory p-6 shadow-xl">
-            <button className="mb-4 self-end" aria-label="Close menu" onClick={() => setMenu(false)}><X className="h-6 w-6" /></button>
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
+          <div className="fixed inset-0 bg-charcoal/50" onClick={() => setMenu(false)} />
+          <div className="fixed left-0 top-0 flex h-[100dvh] w-72 max-w-[85vw] flex-col gap-1 overflow-y-auto bg-ivory p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="font-display text-lg font-semibold uppercase tracking-brand">Menu</span>
+              <button type="button" className="p-1" aria-label="Close menu" onClick={() => setMenu(false)}><X className="h-6 w-6" /></button>
+            </div>
             <div className="flex flex-col gap-1 text-base [&_a]:py-2">{links}</div>
             <hr className="my-3 border-charcoal/10" />
-            <NavLink to="/account" className={link}>My Account</NavLink>
-            <NavLink to="/cart" className={link}>Cart ({count})</NavLink>
-            <NavLink to="/track-order" className={link}>Track order</NavLink>
+            <NavLink to={user ? '/account' : '/login'} className={link} onClick={() => setMenu(false)}>{user ? 'My Account' : 'Sign in'}</NavLink>
+            {user && user.role !== 'CUSTOMER' && (
+              <NavLink to="/admin" className={link} onClick={() => setMenu(false)}>Admin Dashboard</NavLink>
+            )}
+            <NavLink to="/cart" className={link} onClick={() => setMenu(false)}>Cart ({count})</NavLink>
+            <NavLink to="/track-order" className={link} onClick={() => setMenu(false)}>Track order</NavLink>
           </div>
         </div>
       )}
-    </header>
+    </>
   );
 }
 
