@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env';
+import { prisma } from './config/prisma';
 import { csrfProtection } from './middleware/csrf';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { globalLimiter } from './middleware/rateLimit';
@@ -18,6 +19,14 @@ export function createApp() {
   if (env.NODE_ENV !== 'test') app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
   app.use('/api', globalLimiter, csrfProtection, api);
   app.get('/sitemap.xml', (_req, res) => res.redirect(301, '/api/sitemap.xml'));
   app.use(notFoundHandler);
