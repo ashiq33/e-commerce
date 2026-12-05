@@ -19,9 +19,10 @@ const AdminApp = lazy(() => import('./admin/AdminApp'));
 
 export default function App() {
   return (
-    <Suspense fallback={<div className="container-x py-24 text-center text-charcoal/50">Loading…</div>}>
+    <Suspense fallback={<div className="container-x py-24 text-center text-charcoal/50">Loading...</div>}>
       <Routes>
-        <Route path="admin/*" element={<AdminApp />} />
+        <Route path="/admin" element={<AdminApp />} />
+        <Route path="/admin/*" element={<AdminApp />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="products" element={<ProductListing mode="all" />} />
