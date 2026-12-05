@@ -2,6 +2,8 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://lavish-things-api.onrender.com/api/:path*" },
     { "source": "/sitemap.xml", "destination": "https://lavish-things-api.onrender.com/api/sitemap.xml" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/:path*", "destination": "/index.html" },
     { "source": "/((?!api/|assets/|robots.txt|favicon.svg).*)", "destination": "/index.html" }
   ]
 }
