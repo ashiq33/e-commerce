@@ -8,6 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useNavigation, useSettings } from '@/hooks/queries';
 import { cn } from '@/lib/utils';
+import { Suspense, useEffect, useState } from 'react';
 
 function Logo({ className }: { className?: string }) {
   const { data } = useSettings();
