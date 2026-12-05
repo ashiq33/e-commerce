@@ -3,7 +3,7 @@
 //  * on the very first start only: creates default categories, size presets, colors, brands, banners
 //  * if SEED_SAMPLE_PRODUCTS=true and there are no products yet: adds the sample products
 //  * if ADMIN_EMAIL + ADMIN_PASSWORD are set and that user does not exist: creates a Super Admin
-// It never changes the password of an existing user.
+//  * if ADMIN_RESET=true is also set for an existing ADMIN_EMAIL: updates its passwordHash and ensures SUPER_ADMIN role
 import { prisma } from '../config/prisma';
 import { hashPassword } from '../services/auth';
 import { passwordSchema } from '../validators';
@@ -27,16 +27,35 @@ async function main() {
     console.log('[bootstrap] ADMIN_EMAIL / ADMIN_PASSWORD not set: no admin created.');
     return;
   }
-  if (await prisma.user.findUnique({ where: { email } })) {
-    console.log('[bootstrap] Admin account already exists: nothing changed.');
+
+  const check = passwordSchema.safeParse(password);
+  const existing = await prisma.user.findUnique({ where: { email } });
+  const role = await prisma.role.findUniqueOrThrow({ where: { name: 'SUPER_ADMIN' } });
+
+  if (existing) {
+    if (process.env.ADMIN_RESET === 'true') {
+      if (!check.success) {
+        console.error(`[bootstrap] ADMIN_PASSWORD was rejected (${check.error.issues[0].message}). Password NOT updated.`);
+        return;
+      }
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { passwordHash: await hashPassword(password), roleId: role.id, isActive: true },
+      });
+      await prisma.auditLog.create({
+        data: { userId: existing.id, action: 'staff.reset_bootstrap', entity: 'User', entityId: existing.id, meta: { role: 'SUPER_ADMIN' } },
+      });
+      console.log(`[bootstrap] Updated password for ${email}. Now DELETE ADMIN_PASSWORD and ADMIN_RESET in Render.`);
+    } else {
+      console.log('[bootstrap] Admin account already exists: nothing changed.');
+    }
     return;
   }
-  const check = passwordSchema.safeParse(password);
+
   if (!check.success) {
     console.error(`[bootstrap] ADMIN_PASSWORD was rejected (${check.error.issues[0].message}). Admin NOT created: fix the variable and redeploy.`);
     return;
   }
-  const role = await prisma.role.findUniqueOrThrow({ where: { name: 'SUPER_ADMIN' } });
   const user = await prisma.user.create({ data: { name: process.env.ADMIN_NAME?.trim() || 'Owner', email, passwordHash: await hashPassword(password), roleId: role.id } });
   await prisma.auditLog.create({ data: { userId: user.id, action: 'staff.create_bootstrap', entity: 'User', entityId: user.id, meta: { role: 'SUPER_ADMIN' } } });
   console.log(`[bootstrap] Created Super Admin ${email}. Now DELETE the ADMIN_PASSWORD variable in Render.`);
