@@ -1,5 +1,5 @@
 import { Menu, Search, ShoppingBag, User, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Analytics } from '@/components/Analytics';
 import { Newsletter } from '@/components/Newsletter';
@@ -8,7 +8,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useNavigation, useSettings } from '@/hooks/queries';
 import { cn } from '@/lib/utils';
-import { Suspense, useEffect, useState } from 'react';
 
 function Logo({ className }: { className?: string }) {
   const { data } = useSettings();
@@ -128,7 +127,11 @@ export default function Layout() {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-gold focus:p-2">Skip to content</a>
       {s?.announcementActive && s.announcementText && <div className="bg-charcoal px-4 py-2 text-center text-xs tracking-wide text-ivory">{s.announcementText}</div>}
       <Header />
-      <main id="main" className="flex-1"><Outlet /></main>
+      <main id="main" className="flex-1">
+        <Suspense fallback={<div className="container-x py-24 text-center text-charcoal/50">Loading...</div>}>
+          <Outlet />
+        </Suspense>
+      </main>
       <Footer />
       <Analytics />
     </div>
