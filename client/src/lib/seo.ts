@@ -59,6 +59,8 @@ export function useSeo({ title, description, image, path, noindex, jsonLd, type 
       }
       script.textContent = JSON.stringify(jsonLd);
     } else script?.remove();
-    return () => document.getElementById('ld-json')?.remove();
+    return () => {
+      document.getElementById('ld-json')?.remove();
+    };
   }, [title, description, image, path, noindex, type, JSON.stringify(jsonLd ?? null)]); // eslint-disable-line react-hooks/exhaustive-deps
 }
