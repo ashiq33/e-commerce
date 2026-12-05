@@ -113,7 +113,9 @@ function Footer() {
 export default function Layout() {
   const { data: s } = useSettings();
   const loc = useLocation();
-  useEffect(() => window.scrollTo({ top: 0 }), [loc.pathname]);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [loc.pathname]);
   useEffect(() => {
     if (s?.faviconUrl) {
       let l = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
