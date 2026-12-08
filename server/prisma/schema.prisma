@@ -501,7 +501,7 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([createdAt])
 }
-
+@@index([isActive, showInNav, parentId, sortOrder])
 // Powers "popular searches".
 model SearchTerm {
   term      String   @id
