@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 interface Props {
   src: string | null | undefined;
   alt: string;
-  width?: number; // approximate display width in CSS pixels
+  width?: number;
   sizes?: string;
   className?: string;
   eager?: boolean;
@@ -26,6 +26,7 @@ export function Img({ src, alt, width = 600, sizes, className, eager }: Props) {
       sizes={sizes}
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
       decoding="async"
       className={cn('h-full w-full object-cover', className)}
     />
