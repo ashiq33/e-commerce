@@ -3,11 +3,15 @@ import { Prisma } from '@prisma/client';
 export const cardInclude = {
   brand: { select: { name: true, slug: true } },
   category: { select: { name: true, slug: true } },
-  images: { orderBy: { sortOrder: 'asc' as const }, take: 2 },
+  images: { orderBy: { sortOrder: 'asc' as const }, take: 2, select: { url: true } },
   variants: {
     where: { isActive: true },
     orderBy: { sortOrder: 'asc' as const },
-    include: { color: true, inventory: true },
+    select: {
+      sizeLabel: true,
+      price: true,
+      inventory: { select: { quantity: true } },
+    },
   },
 } satisfies Prisma.ProductInclude;
 
