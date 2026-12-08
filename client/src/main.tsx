@@ -9,7 +9,14 @@ import { CartProvider } from './context/CartContext';
 import './index.css';
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 30_000 } },
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+      staleTime: 2 * 60_000,
+      gcTime: 15 * 60_000,
+    },
+  },
 });
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
