@@ -10,10 +10,12 @@ import { bestSellers, getProductBySlug, listProducts, relatedProducts } from '..
 import { cardInclude, toCard } from '../services/productView';
 import { popularSearches, rankProducts, recordSearch } from '../services/search';
 import { getSettings } from '../services/settings';
+import { cache } from '../utils/cache';
 import { asyncHandler, conflict, notFound } from '../utils/errors';
 import { cartValidateSchema, DIVISIONS, newsletterSchema, orderInputSchema, productListQuery, reviewSchema, searchQuery, trackSchema } from '../validators';
 
 const r = Router();
+const PUBLIC_CACHE = 'public, max-age=60, stale-while-revalidate=300';
 
 r.get('/health', asyncHandler(async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
@@ -24,53 +26,74 @@ r.get('/health', asyncHandler(async (_req, res) => {
 r.get('/settings/public', asyncHandler(async (_req, res) => {
   const s = await getSettings();
   const { id: _id, updatedAt: _u, ...rest } = s;
-  res.json({ settings: rest });
+  res.set('Cache-Control', PUBLIC_CACHE).json({ settings: rest });
 }));
 
 r.get('/navigation', asyncHandler(async (_req, res) => {
-  const [categories, links] = await Promise.all([
-    prisma.category.findMany({ where: { isActive: true, showInNav: true, parentId: null }, orderBy: { sortOrder: 'asc' }, include: { children: { where: { isActive: true, showInNav: true }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, slug: true } } } }),
-    prisma.navLink.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
-  ]);
-  res.json({ categories: categories.map((c) => ({ id: c.id, name: c.name, slug: c.slug, imageUrl: c.imageUrl, children: c.children })), links });
+  const payload = await cache.getOrSet('public:nav', 120_000, async () => {
+    const [categories, links] = await Promise.all([
+      prisma.category.findMany({ where: { isActive: true, showInNav: true, parentId: null }, orderBy: { sortOrder: 'asc' }, include: { children: { where: { isActive: true, showInNav: true }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, slug: true } } } }),
+      prisma.navLink.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
+    ]);
+    return { categories: categories.map((c) => ({ id: c.id, name: c.name, slug: c.slug, imageUrl: c.imageUrl, children: c.children })), links };
+  });
+  res.set('Cache-Control', PUBLIC_CACHE).json(payload);
 }));
 
 r.get('/categories', asyncHandler(async (_req, res) => {
-  const rows = await prisma.category.findMany({ where: { isActive: true, parentId: null }, orderBy: { sortOrder: 'asc' }, include: { children: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } } });
-  res.json({ categories: rows });
+  const categories = await cache.getOrSet('public:categories', 120_000, () =>
+    prisma.category.findMany({ where: { isActive: true, parentId: null }, orderBy: { sortOrder: 'asc' }, include: { children: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } } }),
+  );
+  res.set('Cache-Control', PUBLIC_CACHE).json({ categories });
 }));
 
 r.get('/brands', asyncHandler(async (_req, res) => {
-  res.json({ brands: await prisma.brand.findMany({ orderBy: { name: 'asc' } }) });
+  const brands = await cache.getOrSet('public:brands', 120_000, () =>
+    prisma.brand.findMany({ orderBy: { name: 'asc' } }),
+  );
+  res.set('Cache-Control', PUBLIC_CACHE).json({ brands });
 }));
 
 r.get('/banners', asyncHandler(async (req, res) => {
   const placement = req.query.placement === 'PROMO' ? 'PROMO' : req.query.placement === 'HERO' ? 'HERO' : undefined;
-  res.json({ banners: await prisma.banner.findMany({ where: { isActive: true, placement }, orderBy: { sortOrder: 'asc' } }) });
+  const banners = await cache.getOrSet(`public:banners:${placement ?? 'all'}`, 120_000, () =>
+    prisma.banner.findMany({ where: { isActive: true, placement }, orderBy: { sortOrder: 'asc' } }),
+  );
+  res.set('Cache-Control', PUBLIC_CACHE).json({ banners });
 }));
 
 // ---------- products ----------
 r.get('/products', asyncHandler(async (req, res) => {
   res.json(await listProducts(productListQuery.parse(req.query)));
 }));
+
 r.get('/products/best-sellers', asyncHandler(async (_req, res) => {
-  res.json({ items: await bestSellers(8) });
+  const items = await cache.getOrSet('public:bestSellers', 120_000, () => bestSellers(8));
+  res.set('Cache-Control', PUBLIC_CACHE).json({ items });
 }));
+
 r.get('/products/:slug', asyncHandler(async (req, res) => {
   res.json({ product: await getProductBySlug(req.params.slug) });
 }));
+
 r.get('/products/:slug/related', asyncHandler(async (req, res) => {
   res.json({ items: await relatedProducts(req.params.slug) });
 }));
+
 r.get('/reviews/featured', asyncHandler(async (_req, res) => {
-  const rows = await prisma.review.findMany({ where: { isApproved: true, rating: { gte: 4 } }, orderBy: { createdAt: 'desc' }, take: 3, include: { user: { select: { name: true } }, product: { select: { name: true } } } });
-  res.json({ reviews: rows.map((x) => ({ id: x.id, rating: x.rating, title: x.title, body: x.body, author: x.user.name.split(' ')[0], product: x.product.name })) });
+  const reviews = await cache.getOrSet('public:featuredReviews', 120_000, async () => {
+    const rows = await prisma.review.findMany({ where: { isApproved: true, rating: { gte: 4 } }, orderBy: { createdAt: 'desc' }, take: 3, include: { user: { select: { name: true } }, product: { select: { name: true } } } });
+    return rows.map((x) => ({ id: x.id, rating: x.rating, title: x.title, body: x.body, author: x.user.name.split(' ')[0], product: x.product.name }));
+  });
+  res.set('Cache-Control', PUBLIC_CACHE).json({ reviews });
 }));
+
 r.get('/products/:slug/reviews', asyncHandler(async (req, res) => {
   const reviews = await prisma.review.findMany({ where: { product: { slug: req.params.slug }, isApproved: true }, orderBy: { createdAt: 'desc' }, take: 50, include: { user: { select: { name: true } } } });
   const avg = reviews.length ? reviews.reduce((s, x) => s + x.rating, 0) / reviews.length : null;
   res.json({ average: avg === null ? null : Number(avg.toFixed(1)), count: reviews.length, reviews: reviews.map((x) => ({ id: x.id, rating: x.rating, title: x.title, body: x.body, author: x.user.name.split(' ')[0], createdAt: x.createdAt })) });
 }));
+
 r.post('/products/:slug/reviews', requireAuth, asyncHandler(async (req, res) => {
   const input = reviewSchema.parse(req.body);
   const product = await prisma.product.findFirst({ where: { slug: req.params.slug, status: 'ACTIVE' }, select: { id: true } });
@@ -78,6 +101,7 @@ r.post('/products/:slug/reviews', requireAuth, asyncHandler(async (req, res) => 
   const dup = await prisma.review.findUnique({ where: { productId_userId: { productId: product.id, userId: req.user!.id } } });
   if (dup) throw conflict('You have already reviewed this product');
   await prisma.review.create({ data: { ...input, productId: product.id, userId: req.user!.id } });
+  cache.invalidate('public:featuredReviews');
   res.status(201).json({ ok: true, message: 'Thanks! Your review will appear after approval.' });
 }));
 
@@ -90,14 +114,17 @@ r.get('/search/suggest', searchLimiter, asyncHandler(async (req, res) => {
   const items = ranked.map((x) => { const p = byId.get(x.id); return p ? { ...toCard(p), relevance: Number(x.score.toFixed(2)) } : null; }).filter(Boolean);
   res.json({ items });
 }));
+
 r.get('/search', searchLimiter, asyncHandler(async (req, res) => {
   const q = productListQuery.parse({ sort: 'relevance', ...req.query });
   const result = await listProducts(q);
   if (q.q && q.page === 1 && result.total > 0) void recordSearch(q.q);
   res.json(result);
 }));
+
 r.get('/search/popular', searchLimiter, asyncHandler(async (_req, res) => {
-  res.json({ terms: await popularSearches(8) });
+  const terms = await cache.getOrSet('public:popularSearches', 120_000, () => popularSearches(8));
+  res.set('Cache-Control', PUBLIC_CACHE).json({ terms });
 }));
 
 // ---------- cart / checkout / orders ----------
@@ -113,6 +140,7 @@ r.get('/checkout/config', asyncHandler(async (_req, res) => {
 
 r.post('/orders', orderLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const order = await createOrder(orderInputSchema.parse(req.body), req.user?.id);
+  cache.invalidate('admin:dashboard');
   res.status(201).json({ order: { orderNumber: order.orderNumber, total: order.total, status: order.status, paymentMethod: order.paymentMethod } });
 }));
 
@@ -128,7 +156,7 @@ r.post('/newsletter', newsletterLimiter, asyncHandler(async (req, res) => {
   res.status(201).json({ ok: true });
 }));
 
-// ---------- sitemap (point the storefront's /sitemap.xml here; see README) ----------
+// ---------- sitemap ----------
 r.get('/sitemap.xml', asyncHandler(async (_req, res) => {
   const [products, categories] = await Promise.all([
     prisma.product.findMany({ where: { status: 'ACTIVE' }, select: { slug: true, updatedAt: true } }),
