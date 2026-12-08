@@ -8,3 +8,6 @@ BEGIN
     ALTER TABLE "Inventory" ADD CONSTRAINT inventory_quantity_nonneg CHECK ("quantity" >= 0);
   END IF;
 END $$;
+
+CREATE INDEX IF NOT EXISTS idx_product_name_trgm ON "Product" USING gin (lower("name") gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_product_sku_trgm ON "Product" USING gin (lower("sku") gin_trgm_ops);
