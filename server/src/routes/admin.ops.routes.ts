@@ -8,8 +8,9 @@ import { adjustStock, listInventory, listTransactions } from '../services/invent
 import { exportOrdersCsv, getOrderForAdmin, listOrdersForAdmin, renderInvoiceHtml, updateOrderStatus, updatePaymentStatus } from '../services/orders';
 import { getSettings, updateSettings } from '../services/settings';
 import { destroyImages } from '../services/upload';
+import { cache } from '../utils/cache';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors';
-import { adminOrderQuery, bannerSchema, couponSchema, inventoryQuery, navLinkSchema, orderNoteSchema, orderStatusSchema, pageQuery, paymentStatusSchema, settingsSchema, staffCreateSchema, staffUpdateSchema, stockAdjustSchema, txQuery } from '../validators';
+import { adminOrderQuery, bannerSchema, couponSchema, inventoryQuery, navLinkSchema, orderNotesSchema, orderStatusSchema, pageQuery, paymentStatusSchema, settingsSchema, staffCreateSchema, staffUpdateSchema, stockAdjustSchema, txQuery } from '../validators';
 
 const r = Router();
 const uid = (req: { user?: { id: string } }) => req.user!.id;
@@ -30,6 +31,7 @@ r.post('/inventory/adjust', ...requirePermission('inventory:write'), asyncHandle
   const input = stockAdjustSchema.parse(req.body);
   const result = await adjustStock(input, uid(req));
   await audit(uid(req), 'inventory.adjust', 'ProductVariant', input.variantId, { ...input, ...result });
+  cache.invalidate('admin:dashboard');
   res.json(result);
 }));
 
@@ -48,23 +50,24 @@ r.get('/orders/:id', ...requirePermission('orders:read'), asyncHandler(async (re
   res.json({ order: await getOrderForAdmin(req.params.id) });
 }));
 r.get('/orders/:id/invoice', ...requirePermission('orders:read'), asyncHandler(async (req, res) => {
-  // The invoice is a standalone printable page with one inline script (the Print button). Its content is fully
-  // HTML-escaped, so this route (only) relaxes the global Content-Security-Policy.
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:;");
   res.type('html').send(await renderInvoiceHtml(req.params.id));
 }));
 r.patch('/orders/:id/status', ...requirePermission('orders:write'), asyncHandler(async (req, res) => {
   const { status, note } = orderStatusSchema.parse(req.body);
   await updateOrderStatus(req.params.id, status, uid(req), note);
+  cache.invalidate('admin:dashboard');
+  cache.invalidate('public:bestSellers');
   res.json({ order: await getOrderForAdmin(req.params.id) });
 }));
 r.patch('/orders/:id/payment', ...requirePermission('orders:write'), asyncHandler(async (req, res) => {
   const { paymentStatus, providerRef } = paymentStatusSchema.parse(req.body);
   await updatePaymentStatus(req.params.id, paymentStatus, uid(req), providerRef);
+  cache.invalidate('admin:dashboard');
   res.json({ order: await getOrderForAdmin(req.params.id) });
 }));
 r.patch('/orders/:id/notes', ...requirePermission('orders:write'), asyncHandler(async (req, res) => {
-  const { internalNotes } = orderNoteSchema.parse(req.body);
+  const { internalNotes } = orderNotesSchema.parse(req.body);
   await prisma.order.update({ where: { id: req.params.id }, data: { internalNotes } });
   await audit(uid(req), 'order.note', 'Order', req.params.id);
   res.json({ ok: true });
@@ -104,10 +107,12 @@ r.get('/reviews', ...requirePermission('products:write'), asyncHandler(async (re
 }));
 r.patch('/reviews/:id', ...requirePermission('products:write'), asyncHandler(async (req, res) => {
   await prisma.review.update({ where: { id: req.params.id }, data: { isApproved: req.body?.isApproved === true } });
+  cache.invalidate('public:featuredReviews');
   res.json({ ok: true });
 }));
 r.delete('/reviews/:id', ...requirePermission('products:write'), asyncHandler(async (req, res) => {
   await prisma.review.delete({ where: { id: req.params.id } });
+  cache.invalidate('public:featuredReviews');
   res.json({ ok: true });
 }));
 
@@ -128,17 +133,21 @@ r.get('/banners', ...requirePermission('settings:write'), asyncHandler(async (_r
   res.json({ banners: await prisma.banner.findMany({ orderBy: [{ placement: 'asc' }, { sortOrder: 'asc' }] }) });
 }));
 r.post('/banners', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
-  res.status(201).json({ banner: await prisma.banner.create({ data: bannerSchema.parse(req.body) }) });
+  const banner = await prisma.banner.create({ data: bannerSchema.parse(req.body) });
+  cache.invalidatePrefix('public:banners:');
+  res.status(201).json({ banner });
 }));
 r.put('/banners/:id', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
   const old = await prisma.banner.findUnique({ where: { id: req.params.id } });
   const banner = await prisma.banner.update({ where: { id: req.params.id }, data: bannerSchema.parse(req.body) });
   if (old?.imagePublicId && old.imagePublicId !== banner.imagePublicId) await destroyImages([old.imagePublicId]);
+  cache.invalidatePrefix('public:banners:');
   res.json({ banner });
 }));
 r.delete('/banners/:id', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
   const old = await prisma.banner.delete({ where: { id: req.params.id } });
   await destroyImages([old.imagePublicId]);
+  cache.invalidatePrefix('public:banners:');
   res.json({ ok: true });
 }));
 
@@ -146,13 +155,18 @@ r.get('/nav-links', ...requirePermission('settings:write'), asyncHandler(async (
   res.json({ links: await prisma.navLink.findMany({ orderBy: { sortOrder: 'asc' } }) });
 }));
 r.post('/nav-links', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
-  res.status(201).json({ link: await prisma.navLink.create({ data: navLinkSchema.parse(req.body) }) });
+  const link = await prisma.navLink.create({ data: navLinkSchema.parse(req.body) });
+  cache.invalidate('public:nav');
+  res.status(201).json({ link });
 }));
 r.put('/nav-links/:id', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
-  res.json({ link: await prisma.navLink.update({ where: { id: req.params.id }, data: navLinkSchema.parse(req.body) }) });
+  const link = await prisma.navLink.update({ where: { id: req.params.id }, data: navLinkSchema.parse(req.body) });
+  cache.invalidate('public:nav');
+  res.json({ link });
 }));
 r.delete('/nav-links/:id', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
   await prisma.navLink.delete({ where: { id: req.params.id } });
+  cache.invalidate('public:nav');
   res.json({ ok: true });
 }));
 
@@ -166,7 +180,7 @@ r.put('/coupons/:id', ...requirePermission('settings:write'), asyncHandler(async
   res.json({ coupon: await prisma.coupon.update({ where: { id: req.params.id }, data: couponSchema.parse(req.body) }) });
 }));
 r.delete('/coupons/:id', ...requirePermission('settings:write'), asyncHandler(async (req, res) => {
-  await prisma.coupon.delete({ where: { id: req.params.id } }); // past orders keep the coupon code text
+  await prisma.coupon.delete({ where: { id: req.params.id } });
   res.json({ ok: true });
 }));
 
