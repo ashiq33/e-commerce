@@ -73,14 +73,14 @@ model Role {
 }
 
 model User {
-  id           String   @id @default(cuid())
+  id           String                 @id @default(cuid())
   name         String
-  email        String?  @unique
-  phone        String?  @unique
+  email        String?                @unique
+  phone        String?                @unique
   passwordHash String
-  isActive     Boolean  @default(true)
+  isActive     Boolean                @default(true)
   roleId       Int
-  role         Role     @relation(fields: [roleId], references: [id])
+  role         Role                   @relation(fields: [roleId], references: [id])
   addresses    Address[]
   orders       Order[]
   reviews      Review[]
@@ -88,8 +88,8 @@ model User {
   auditLogs    AuditLog[]
   inventoryTx  InventoryTransaction[]
   statusEvents OrderStatusHistory[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
 
   @@index([roleId])
 }
@@ -115,24 +115,25 @@ model Address {
 // ---------- Catalog ----------
 
 model Category {
-  id             String     @id @default(cuid())
-  name           String
-  slug           String     @unique
-  description    String?
-  imageUrl       String?
-  imagePublicId  String?
-  parentId       String?
-  parent         Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children       Category[] @relation("CategoryTree")
-  sortOrder      Int        @default(0)
-  isActive       Boolean    @default(true)
-  showInNav      Boolean    @default(true)
-  products       Product[]
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  name          String
+  slug          String     @unique
+  description   String?
+  imageUrl      String?
+  imagePublicId String?
+  parentId      String?
+  parent        Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children      Category[] @relation("CategoryTree")
+  sortOrder     Int        @default(0)
+  isActive      Boolean    @default(true)
+  showInNav     Boolean    @default(true)
+  products      Product[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   @@index([parentId])
   @@index([sortOrder])
+  @@index([isActive, showInNav, parentId, sortOrder])
 }
 
 model Brand {
@@ -144,15 +145,13 @@ model Brand {
 }
 
 model Color {
-  id        String           @id @default(cuid())
-  name      String           @unique
-  hex       String
-  variants  ProductVariant[]
-  images    ProductImage[]
+  id       String           @id @default(cuid())
+  name     String           @unique
+  hex      String
+  variants ProductVariant[]
+  images   ProductImage[]
 }
 
-// Reusable size presets (Clothing, Shoes, Bags...). Products copy the chosen labels into their variants,
-// so admins can always type any custom size value for a single product.
 model SizeSystem {
   id          String       @id @default(cuid())
   name        String       @unique
@@ -172,38 +171,41 @@ model SizeOption {
 }
 
 model Product {
-  id               String        @id @default(cuid())
+  id               String                 @id @default(cuid())
   name             String
-  slug             String        @unique
-  sku              String        @unique
-  description      String        @default("")
-  shortDescription String        @default("")
-  regularPrice     Decimal       @db.Decimal(12, 2)
-  salePrice        Decimal?      @db.Decimal(12, 2)
-  // Cached salePrice ?? regularPrice so we can filter/sort in the database.
-  currentPrice     Decimal       @db.Decimal(12, 2)
-  status           ProductStatus @default(DRAFT)
-  isFeatured       Boolean       @default(false)
-  isNewArrival     Boolean       @default(false)
+  slug             String                 @unique
+  sku              String                 @unique
+  description      String                 @default("")
+  shortDescription String                 @default("")
+  regularPrice     Decimal                @db.Decimal(12, 2)
+  salePrice        Decimal?               @db.Decimal(12, 2)
+  currentPrice     Decimal                @db.Decimal(12, 2)
+  status           ProductStatus          @default(DRAFT)
+  isFeatured       Boolean                @default(false)
+  isNewArrival     Boolean                @default(false)
   weightGrams      Int?
   tags             String[]
   seoTitle         String?
   seoDescription   String?
   categoryId       String
-  category         Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category         Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   brandId          String?
-  brand            Brand?        @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  brand            Brand?                 @relation(fields: [brandId], references: [id], onDelete: SetNull)
   images           ProductImage[]
   variants         ProductVariant[]
   reviews          Review[]
   orderItems       OrderItem[]
   inventoryTx      InventoryTransaction[]
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
 
   @@index([categoryId])
   @@index([brandId])
   @@index([status, createdAt])
+  @@index([status, isFeatured, createdAt])
+  @@index([status, isNewArrival, createdAt])
+  @@index([status, categoryId, createdAt])
+  @@index([status, currentPrice])
   @@index([currentPrice])
   @@index([isFeatured])
   @@index([isNewArrival])
@@ -223,28 +225,26 @@ model ProductImage {
   @@index([productId, sortOrder])
 }
 
-// Every product has at least one variant. A product without sizes/colors has a single
-// variant with sizeLabel = null and colorId = null (this is where its stock lives).
 model ProductVariant {
-  id         String     @id @default(cuid())
-  productId  String
-  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku        String     @unique
-  sizeLabel  String?
-  colorId    String?
-  color      Color?     @relation(fields: [colorId], references: [id], onDelete: SetNull)
-  // If set, this is the selling price of the variant (overrides the product price).
-  price      Decimal?   @db.Decimal(12, 2)
-  isActive   Boolean    @default(true)
-  sortOrder  Int        @default(0)
-  inventory  Inventory?
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  id          String                 @id @default(cuid())
+  productId   String
+  product     Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku         String                 @unique
+  sizeLabel   String?
+  colorId     String?
+  color       Color?                 @relation(fields: [colorId], references: [id], onDelete: SetNull)
+  price       Decimal?               @db.Decimal(12, 2)
+  isActive    Boolean                @default(true)
+  sortOrder   Int                    @default(0)
+  inventory   Inventory?
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
   inventoryTx InventoryTransaction[]
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
 
   @@index([productId])
+  @@index([productId, isActive, sortOrder])
 }
 
 model Inventory {
@@ -282,7 +282,7 @@ model InventoryTransaction {
   @@index([createdAt])
 }
 
-// ---------- Cart (for signed-in customers; guests keep their cart in the browser) ----------
+// ---------- Cart ----------
 
 model Cart {
   id        String     @id @default(cuid())
@@ -306,10 +306,10 @@ model CartItem {
 // ---------- Orders ----------
 
 model Order {
-  id             String        @id @default(cuid())
-  orderNumber    String        @unique
+  id             String                 @id @default(cuid())
+  orderNumber    String                 @unique
   userId         String?
-  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user           User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
   customerName   String
   phone          String
   email          String?
@@ -318,29 +318,29 @@ model Order {
   upazila        String
   address        String
   instructions   String?
-  status         OrderStatus   @default(PENDING)
-  paymentMethod  PaymentMethod @default(COD)
-  paymentStatus  PaymentStatus @default(UNPAID)
-  subtotal       Decimal       @db.Decimal(12, 2)
-  discount       Decimal       @default(0) @db.Decimal(12, 2)
-  deliveryCharge Decimal       @default(0) @db.Decimal(12, 2)
-  total          Decimal       @db.Decimal(12, 2)
+  status         OrderStatus            @default(PENDING)
+  paymentMethod  PaymentMethod          @default(COD)
+  paymentStatus  PaymentStatus          @default(UNPAID)
+  subtotal       Decimal                @db.Decimal(12, 2)
+  discount       Decimal                @default(0) @db.Decimal(12, 2)
+  deliveryCharge Decimal                @default(0) @db.Decimal(12, 2)
+  total          Decimal                @db.Decimal(12, 2)
   couponId       String?
-  coupon         Coupon?       @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  coupon         Coupon?                @relation(fields: [couponId], references: [id], onDelete: SetNull)
   couponCode     String?
-  // Guards against deducting (or restoring) stock twice for the same order.
-  stockDeducted  Boolean       @default(false)
+  stockDeducted  Boolean                @default(false)
   internalNotes  String?
   items          OrderItem[]
   payments       Payment[]
   history        OrderStatusHistory[]
   inventoryTx    InventoryTransaction[]
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
 
   @@index([status, createdAt])
   @@index([phone])
   @@index([userId])
+  @@index([userId, createdAt])
   @@index([createdAt])
 }
 
@@ -363,18 +363,19 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+  @@index([variantId])
 }
 
 model OrderStatusHistory {
-  id         String      @id @default(cuid())
+  id         String       @id @default(cuid())
   orderId    String
-  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
   fromStatus OrderStatus?
   toStatus   OrderStatus
   note       String?
   userId     String?
-  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
-  createdAt  DateTime    @default(now())
+  user       User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt  DateTime     @default(now())
 
   @@index([orderId])
 }
@@ -424,6 +425,7 @@ model Review {
 
   @@unique([productId, userId])
   @@index([productId, isApproved])
+  @@index([isApproved, rating, createdAt])
 }
 
 // ---------- Content & settings ----------
@@ -440,6 +442,8 @@ model Banner {
   sortOrder     Int             @default(0)
   isActive      Boolean         @default(true)
   createdAt     DateTime        @default(now())
+
+  @@index([isActive, placement, sortOrder])
 }
 
 model NavLink {
@@ -448,6 +452,8 @@ model NavLink {
   href      String
   sortOrder Int     @default(0)
   isActive  Boolean @default(true)
+
+  @@index([isActive, sortOrder])
 }
 
 model StoreSettings {
@@ -501,8 +507,7 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([createdAt])
 }
-@@index([isActive, showInNav, parentId, sortOrder])
-// Powers "popular searches".
+
 model SearchTerm {
   term      String   @id
   count     Int      @default(1)
