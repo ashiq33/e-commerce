@@ -61,7 +61,6 @@ export default function ProductDetail() {
   const [tab, setTab] = useState<'description' | 'specs' | 'delivery'>('description');
   const [viewed, setViewed] = useState(() => readViewed());
 
-  // Pick the first available color when the product loads
   useEffect(() => {
     if (!product) return;
     setSize(null); setQty(1); setImgIdx(0); setAdded(false);
@@ -95,7 +94,7 @@ export default function ProductDetail() {
 
   const needsSize = hasSizes && !size;
   const price = variant?.price ?? product?.currentPrice ?? '0';
-  const maxQty = Math.max(1, Math.min(variant?.stock ?? 1, 20));
+  const maxQty = product?.isPreOrder ? 20 : Math.max(1, Math.min(variant?.stock ?? 1, 20));
 
   useSeo({
     title: product ? product.seoTitle || `${product.name} | ${settings?.storeName ?? 'Lavish Things'}` : 'Product',
@@ -127,7 +126,15 @@ export default function ProductDetail() {
     setTimeout(() => setAdded(false), 2500);
   };
 
-  const stockText = !variant ? (needsSize ? 'Select a size' : 'Unavailable') : variant.stock === 0 ? 'Out of stock' : variant.stock <= 5 ? `Only ${variant.stock} left` : 'In stock';
+  const stockText = !variant
+    ? (needsSize ? 'Select a size' : 'Unavailable')
+    : product.isPreOrder
+      ? 'Pre-order (50% advance via bKash)'
+      : variant.stock === 0
+        ? 'Out of stock'
+        : variant.stock <= 5
+          ? `Only ${variant.stock} left`
+          : 'In stock';
 
   return (
     <div className="container-x py-8">
@@ -151,7 +158,10 @@ export default function ProductDetail() {
         </div>
 
         <div>
-          {product.brand && <p className="text-xs uppercase tracking-widest text-charcoal/50">{product.brand.name}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {product.brand && <p className="text-xs uppercase tracking-widest text-charcoal/50">{product.brand.name}</p>}
+            {product.isPreOrder && <Badge className="bg-charcoal text-gold">Pre-Order</Badge>}
+          </div>
           <h1 className="mt-1 text-4xl font-semibold">{product.name}</h1>
           <p className="mt-1 text-xs text-charcoal/50">SKU: {variant?.sku ?? product.sku}</p>
           {reviews.data && reviews.data.count > 0 && <p className="mt-2 flex items-center gap-1 text-sm"><Star className="h-4 w-4 fill-gold text-gold" /> {reviews.data.average} <span className="text-charcoal/50">({reviews.data.count})</span></p>}
@@ -160,6 +170,11 @@ export default function ProductDetail() {
             <PriceTag price={price} regularPrice={variant ? undefined : product.regularPrice} large />
             {product.discountPercent > 0 && <><span className="text-charcoal/50 line-through">{formatBDT(product.regularPrice)}</span><Badge className="bg-gold text-charcoal">Save {product.discountPercent}%</Badge></>}
           </div>
+          {product.isPreOrder && (
+            <p className="mt-3 border border-gold/50 bg-beige/60 px-3 py-2 text-xs text-charcoal">
+              Pre-order item: 50% advance payment via bKash is required at checkout; the remaining 50% is payable as Cash on Delivery.
+            </p>
+          )}
           {product.shortDescription && <p className="mt-4 text-sm text-charcoal/80">{product.shortDescription}</p>}
 
           {hasColors && (
@@ -196,7 +211,7 @@ export default function ProductDetail() {
             </div>
           )}
 
-          <p className={cn('mt-4 text-sm', variant?.stock === 0 || !variant ? 'text-charcoal/60' : variant.stock <= 5 ? 'text-orange-700' : 'text-green-700')} aria-live="polite">{stockText}</p>
+          <p className={cn('mt-4 text-sm', product.isPreOrder ? 'text-gold-dark font-medium' : variant?.stock === 0 || !variant ? 'text-charcoal/60' : variant.stock <= 5 ? 'text-orange-700' : 'text-green-700')} aria-live="polite">{stockText}</p>
 
           <div className="mt-4 flex items-center gap-4">
             <div className="flex items-center border border-charcoal/30">
@@ -207,7 +222,7 @@ export default function ProductDetail() {
           </div>
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" className="flex-1" disabled={!variant?.available} onClick={() => addToCart('stay')}>{added ? <><Check className="h-4 w-4" /> Added to cart</> : needsSize ? 'Select a size' : 'Add to cart'}</Button>
+            <Button size="lg" className="flex-1" disabled={!variant?.available} onClick={() => addToCart('stay')}>{added ? <><Check className="h-4 w-4" /> Added to cart</> : needsSize ? 'Select a size' : product.isPreOrder ? 'Pre-order now' : 'Add to cart'}</Button>
             <Button size="lg" variant="gold" className="flex-1" disabled={!variant?.available} onClick={() => addToCart('buy')}>Buy now</Button>
           </div>
           {added && <p className="mt-3 text-sm"><Link to="/cart" className="underline">View cart</Link></p>}
@@ -233,9 +248,9 @@ export default function ProductDetail() {
               )}
               {tab === 'delivery' && (
                 <div className="space-y-2">
-                  <p className="flex items-center gap-2"><Truck className="h-4 w-4" /> Delivery across Bangladesh.</p>
-                  {settings && <p>Inside Dhaka {formatBDT(settings.deliveryChargeDhaka)} · Outside Dhaka {formatBDT(settings.deliveryChargeOutside)}{Number(settings.freeDeliveryThreshold) > 0 && <> · Free on orders over {formatBDT(settings.freeDeliveryThreshold)}</>}</p>}
-                  <p>Pay by Cash on Delivery. Track your order any time with your order number and phone.</p>
+                  <p className="flex items-center gap-2"><Truck className="h-4 w-4" /> Delivery across Bangladesh from Chittagong.</p>
+                  {settings && <p>Inside Chittagong {formatBDT(settings.deliveryChargeDhaka)} · Outside Chittagong {formatBDT(settings.deliveryChargeOutside)}{Number(settings.freeDeliveryThreshold) > 0 && <> · Free on orders over {formatBDT(settings.freeDeliveryThreshold)}</>}</p>}
+                  <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment via bKash and remaining 50% Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or bKash.'}</p>
                 </div>
               )}
             </div>
