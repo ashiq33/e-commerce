@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
-import { prisma } from '../config/prisma';
-import { D } from '../utils/money';
+import prisma from '../config/prisma';
+import { D, money } from '../utils/money';
 import { computeTotals, effectiveUnitPrice } from '../utils/pricing';
 import { getSettings } from './settings';
 
@@ -9,6 +9,11 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export interface CartInputItem {
   variantId: string;
   quantity: number;
+}
+
+export function isInsideChittagong(district?: string | null) {
+  const d = (district ?? '').trim().toLowerCase();
+  return d === 'chittagong' || d === 'chattogram';
 }
 
 /**
@@ -32,11 +37,20 @@ export async function loadLines(db: Db, items: CartInputItem[]) {
   return [...merged.entries()].map(([variantId, quantity]) => {
     const v = byId.get(variantId);
     if (!v || !v.isActive || v.product.status !== 'ACTIVE') {
-      return { variantId, quantity, variant: null, unitPrice: D(0), stock: 0, issue: 'This item is no longer available' as string | null };
+      return { variantId, quantity, variant: null, unitPrice: D(0), stock: 0, isPreOrder: false, issue: 'This item is no longer available' as string | null };
     }
     const stock = v.inventory?.quantity ?? 0;
-    const issue = stock === 0 ? 'Out of stock' : stock < quantity ? `Only ${stock} left in stock` : null;
-    return { variantId, quantity, variant: v, unitPrice: effectiveUnitPrice({ variantPrice: v.price, salePrice: v.product.salePrice, regularPrice: v.product.regularPrice }), stock, issue };
+    const isPreOrder = v.product.isPreOrder;
+    const issue = isPreOrder ? null : stock === 0 ? 'Out of stock' : stock < quantity ? `Only ${stock} left in stock` : null;
+    return {
+      variantId,
+      quantity,
+      variant: v,
+      unitPrice: effectiveUnitPrice({ variantPrice: v.price, salePrice: v.product.salePrice, regularPrice: v.product.regularPrice }),
+      stock,
+      isPreOrder,
+      issue,
+    };
   });
 }
 
@@ -56,27 +70,37 @@ export async function validateCoupon(db: Db, code: string, subtotal: Prisma.Deci
 /** Cart preview used by the cart page and checkout summary (never throws for stock problems; reports them). */
 export async function validateCart(items: CartInputItem[], opts: { district?: string; couponCode?: string }) {
   const [lines, settings] = await Promise.all([loadLines(prisma, items), getSettings()]);
-  const usable = lines.filter((l) => l.variant && l.stock > 0).map((l) => ({ unitPrice: l.unitPrice, quantity: Math.min(l.quantity, l.stock) }));
+  const usable = lines
+    .filter((l) => l.variant && (l.isPreOrder || l.stock > 0))
+    .map((l) => ({ unitPrice: l.unitPrice, quantity: l.isPreOrder ? l.quantity : Math.min(l.quantity, l.stock) }));
 
   const preSubtotal = usable.reduce((s, l) => s.plus(l.unitPrice.times(l.quantity)), D(0));
   let couponResult: { coupon: Awaited<ReturnType<typeof validateCoupon>>['coupon']; error: string | null } = { coupon: null, error: null };
   if (opts.couponCode) couponResult = await validateCoupon(prisma, opts.couponCode, preSubtotal);
 
+  const hasPreOrder = lines.some((l) => l.variant && l.isPreOrder);
   const totals = computeTotals({
     lines: usable,
     coupon: couponResult.coupon,
-    isDhaka: (opts.district ?? 'Dhaka').trim().toLowerCase() === 'dhaka',
+    isDhaka: isInsideChittagong(opts.district),
     delivery: { dhaka: settings.deliveryChargeDhaka, outside: settings.deliveryChargeOutside, freeThreshold: settings.freeDeliveryThreshold },
   });
 
+  const advanceAmount = hasPreOrder ? money(totals.total.dividedBy(2)) : D(0);
+  const dueAmount = money(totals.total.minus(advanceAmount));
+
   return {
     ok: lines.every((l) => !l.issue),
+    hasPreOrder,
+    advanceAmount,
+    dueAmount,
     lines: lines.map((l) => ({
       variantId: l.variantId,
       quantity: l.quantity,
       unitPrice: l.unitPrice,
       lineTotal: l.unitPrice.times(l.quantity),
       stock: l.stock,
+      isPreOrder: l.isPreOrder,
       issue: l.issue,
       productId: l.variant?.product.id ?? null,
       name: l.variant?.product.name ?? null,
