@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Img } from '@/components/Img';
 import { OrderSummary } from '@/components/OrderSummary';
-import { Button, buttonVariants, Select, Skeleton } from '@/components/ui';
+import { Badge, Button, buttonVariants, Select, Skeleton } from '@/components/ui';
 import { useCart } from '@/context/CartContext';
 import { api } from '@/lib/api';
 import { formatBDT } from '@/lib/format';
 import { useSeo } from '@/lib/seo';
 import type { CartLine, CartPreview, ProductDetail } from '@/types';
 
-// Lets the customer switch size/color of a cart line without leaving the page.
 function VariantChanger({ line }: { line: CartLine }) {
   const { replaceVariant } = useCart();
   const { data } = useQuery({ queryKey: ['product', line.slug], queryFn: () => api<{ product: ProductDetail }>(`/products/${line.slug}`).then((r) => r.product), enabled: !!line.slug, staleTime: 60_000 });
@@ -63,7 +62,7 @@ export default function Cart() {
   return (
     <div className="container-x py-10">
       <h1 className="mb-8 text-4xl font-semibold">Your cart</h1>
-      {isError && <p className="mb-4 text-red-700">We couldn’t refresh your cart. Please check your connection.</p>}
+      {isError && <p className="mb-4 text-red-700">We couldn't refresh your cart. Please check your connection.</p>}
       <div className="grid gap-10 lg:grid-cols-[1fr_360px]">
         <ul className="divide-y divide-charcoal/10 border-y border-charcoal/10">
           {isLoading && <li className="py-6"><Skeleton className="h-28" /></li>}
@@ -73,7 +72,10 @@ export default function Cart() {
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{l.name ?? 'Unavailable item'}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate font-medium">{l.name ?? 'Unavailable item'}</p>
+                      {l.isPreOrder && <Badge className="bg-charcoal text-gold">Pre-Order</Badge>}
+                    </div>
                     <p className="text-xs text-charcoal/60">{[l.sizeLabel && `Size ${l.sizeLabel}`, l.colorName].filter(Boolean).join(' · ')}</p>
                     <p className="mt-1 text-sm">{formatBDT(l.unitPrice)}</p>
                   </div>
@@ -85,7 +87,7 @@ export default function Cart() {
                   <div className="flex items-center border border-charcoal/30">
                     <button className="p-2" aria-label="Decrease quantity" onClick={() => setQuantity(l.variantId, l.quantity - 1)} disabled={l.quantity <= 1}><Minus className="h-4 w-4" /></button>
                     <span className="w-8 text-center text-sm">{l.quantity}</span>
-                    <button className="p-2" aria-label="Increase quantity" onClick={() => setQuantity(l.variantId, l.quantity + 1)} disabled={l.quantity >= Math.min(20, l.stock || 20)}><Plus className="h-4 w-4" /></button>
+                    <button className="p-2" aria-label="Increase quantity" onClick={() => setQuantity(l.variantId, l.quantity + 1)} disabled={l.quantity >= (l.isPreOrder ? 20 : Math.min(20, l.stock || 20))}><Plus className="h-4 w-4" /></button>
                   </div>
                   <button className="flex items-center gap-1 text-sm text-charcoal/60 hover:text-red-700" onClick={() => remove(l.variantId)}><Trash2 className="h-4 w-4" /> Remove</button>
                 </div>
@@ -99,7 +101,7 @@ export default function Cart() {
           {data && <OrderSummary preview={data} />}
           {data && !data.ok && <Button variant="outline" className="w-full" onClick={fixIssues} disabled={fixing}>Fix cart issues automatically</Button>}
           {data?.ok ? <Link to="/checkout" className={buttonVariants({ size: 'lg', className: 'w-full' })}>Checkout</Link> : <Button size="lg" className="w-full" disabled>Checkout</Button>}
-          <p className="text-xs text-charcoal/50">Delivery is calculated at checkout for your district. Prices and stock are confirmed by the shop when you place your order.</p>
+          <p className="text-xs text-charcoal/50">Delivery is calculated at checkout (৳80 inside Chittagong, ৳150 outside). Pre-order items require 50% advance payment via bKash.</p>
           <Link to="/products" className="block text-center text-sm underline">Continue shopping</Link>
         </aside>
       </div>
