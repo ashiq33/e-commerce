@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
-import prisma from '../config/prisma';
+import { prisma } from '../config/prisma';
 import { D, money } from '../utils/money';
 import { computeTotals, effectiveUnitPrice } from '../utils/pricing';
 import { getSettings } from './settings';
