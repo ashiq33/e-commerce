@@ -183,6 +183,7 @@ model Product {
   status           ProductStatus          @default(DRAFT)
   isFeatured       Boolean                @default(false)
   isNewArrival     Boolean                @default(false)
+  isPreOrder       Boolean                @default(false)
   weightGrams      Int?
   tags             String[]
   seoTitle         String?
@@ -329,6 +330,10 @@ model Order {
   coupon         Coupon?                @relation(fields: [couponId], references: [id], onDelete: SetNull)
   couponCode     String?
   stockDeducted  Boolean                @default(false)
+  isPreOrder     Boolean                @default(false)
+  advanceAmount  Decimal                @default(0) @db.Decimal(12, 2)
+  dueAmount      Decimal                @default(0) @db.Decimal(12, 2)
+  bkashTrxId     String?
   internalNotes  String?
   items          OrderItem[]
   payments       Payment[]
@@ -467,14 +472,15 @@ model StoreSettings {
   phone                 String?
   whatsapp              String?
   address               String?
+  bkashNumber           String?
   facebookUrl           String?
   instagramUrl          String?
   youtubeUrl            String?
   tiktokUrl             String?
   announcementText      String?
   announcementActive    Boolean  @default(false)
-  deliveryChargeDhaka   Decimal  @default(60) @db.Decimal(12, 2)
-  deliveryChargeOutside Decimal  @default(120) @db.Decimal(12, 2)
+  deliveryChargeDhaka   Decimal  @default(80) @db.Decimal(12, 2)
+  deliveryChargeOutside Decimal  @default(150) @db.Decimal(12, 2)
   freeDeliveryThreshold Decimal  @default(0) @db.Decimal(12, 2)
   lowStockThreshold     Int      @default(5)
   currencyCode          String   @default("BDT")
