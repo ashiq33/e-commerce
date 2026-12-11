@@ -6,7 +6,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import { Img } from '@/components/Img';
 import { OrderSummary } from '@/components/OrderSummary';
-import { Button, FieldError, Input, Label, Select, Textarea } from '@/components/ui';
+import { Badge, Button, FieldError, Input, Label, Select, Textarea } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { api, errorMessage } from '@/lib/api';
@@ -25,6 +25,7 @@ const schema = z.object({
   address: z.string().trim().min(5, 'Enter your full address'),
   instructions: z.string().max(300).optional(),
   paymentMethod: z.string().min(1),
+  bkashTrxId: z.string().trim().optional(),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -35,16 +36,19 @@ export default function Checkout() {
   const { items: cartItems, clear } = useCart();
   const { user } = useAuth();
 
-  // "Buy now" checks out just one variant and leaves the cart alone.
   const buyId = sp.get('buy');
   const buyQty = Math.max(1, Math.min(20, Number(sp.get('qty') ?? 1) || 1));
   const items = buyId ? [{ variantId: buyId, quantity: buyQty }] : cartItems;
 
-  const { data: config } = useQuery({ queryKey: ['checkout-config'], queryFn: () => api<{ paymentMethods: { key: string; label: string }[] }>('/checkout/config') });
-  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { paymentMethod: 'COD', division: '', district: '' } });
+  const { data: config } = useQuery({
+    queryKey: ['checkout-config'],
+    queryFn: () => api<{ paymentMethods: { key: string; label: string }[]; bkashNumber: string | null; bkashApiEnabled: boolean }>('/checkout/config'),
+  });
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { paymentMethod: 'COD', division: '', district: '', bkashTrxId: '' } });
   const { register, handleSubmit, watch, setValue, formState: { errors } } = form;
   const division = watch('division');
   const district = watch('district');
+  const paymentMethod = watch('paymentMethod');
 
   useEffect(() => { if (user) { setValue('fullName', user.name); if (user.phone) setValue('phone', user.phone); if (user.email) setValue('email', user.email); } }, [user, setValue]);
   useEffect(() => { setValue('district', ''); }, [division, setValue]);
@@ -58,18 +62,28 @@ export default function Checkout() {
     placeholderData: (prev) => prev,
   });
 
+  const p = preview.data;
+  useEffect(() => {
+    if (p?.hasPreOrder && paymentMethod === 'COD') setValue('paymentMethod', 'BKASH');
+  }, [p?.hasPreOrder, paymentMethod, setValue]);
+
   const place = useMutation({
-    mutationFn: (v: FormValues) => api<{ order: { orderNumber: string; total: string } }>('/orders', {
+    mutationFn: (v: FormValues) => api<{ order: { orderNumber: string; total: string }; redirectUrl?: string | null }>('/orders', {
       method: 'POST',
       body: {
         items,
         paymentMethod: v.paymentMethod,
+        bkashTrxId: v.paymentMethod === 'BKASH' && !config?.bkashApiEnabled ? (v.bkashTrxId?.trim() || undefined) : undefined,
         couponCode: preview.data?.couponCode || undefined,
         customer: { fullName: v.fullName, phone: v.phone, email: v.email || undefined, division: v.division, district: v.district, upazila: v.upazila, address: v.address, instructions: v.instructions || undefined },
       },
     }),
     onSuccess: (r) => {
       if (!buyId) clear();
+      if (r.redirectUrl) {
+        window.location.href = r.redirectUrl;
+        return;
+      }
       nav(`/order-success/${r.order.orderNumber}`, { replace: true, state: { total: r.order.total } });
     },
   });
@@ -78,8 +92,10 @@ export default function Checkout() {
     return <div className="container-x py-24 text-center"><h1 className="text-3xl">Nothing to check out</h1><Link to="/products" className="mt-4 inline-block underline">Continue shopping</Link></div>;
   }
 
-  const p = preview.data;
-  const blocked = !p || !p.ok;
+  const methods = config?.paymentMethods ?? [{ key: 'COD', label: 'Cash on Delivery' }];
+  const bkashAvailable = methods.some((m) => m.key === 'BKASH');
+  const needsManualTrx = paymentMethod === 'BKASH' && !config?.bkashApiEnabled;
+  const blocked = !p || !p.ok || (p.hasPreOrder && !bkashAvailable);
 
   return (
     <div className="container-x py-10">
@@ -102,14 +118,36 @@ export default function Checkout() {
 
           <section>
             <h2 className="mb-4 text-2xl">Payment</h2>
+            {p?.hasPreOrder && (
+              <p className="mb-3 border border-gold/50 bg-beige/60 p-3 text-xs text-charcoal">
+                Your order includes a pre-order item. <strong>50% advance payment via bKash ({formatBDT(p.advanceAmount)})</strong> is required now; the remaining <strong>{formatBDT(p.dueAmount)}</strong> is Cash on Delivery. Full Cash on Delivery is only available for in-stock items.
+              </p>
+            )}
             <div className="space-y-2">
-              {(config?.paymentMethods ?? [{ key: 'COD', label: 'Cash on Delivery' }]).map((m) => (
-                <label key={m.key} className="flex cursor-pointer items-center gap-3 border border-charcoal/30 bg-white p-4 has-[:checked]:border-gold">
-                  <input type="radio" value={m.key} {...register('paymentMethod')} /> <span>{m.label}</span>
-                </label>
-              ))}
+              {methods.map((m) => {
+                const disabled = Boolean(p?.hasPreOrder && m.key === 'COD');
+                return (
+                  <label key={m.key} className={`flex items-center gap-3 border border-charcoal/30 bg-white p-4 has-[:checked]:border-gold ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
+                    <input type="radio" value={m.key} disabled={disabled} {...register('paymentMethod')} />
+                    <span>{m.label}{disabled ? ' (Unavailable for pre-order)' : ''}</span>
+                  </label>
+                );
+              })}
             </div>
-            <p className="mt-2 text-xs text-charcoal/60">Pay in cash when your order arrives.</p>
+            {needsManualTrx && (
+              <div className="mt-4 space-y-2 border border-charcoal/20 bg-white p-4 text-sm">
+                {config?.bkashNumber && <p>Send <strong>{p ? formatBDT(p.hasPreOrder ? p.advanceAmount : p.total) : ''}</strong> to bKash: <strong>{config.bkashNumber}</strong></p>}
+                <div>
+                  <Label htmlFor="bkashTrxId">bKash Transaction ID (TrxID)</Label>
+                  <Input id="bkashTrxId" placeholder="e.g. 9A7B6C5D4E" {...register('bkashTrxId')} />
+                </div>
+              </div>
+            )}
+            <p className="mt-2 text-xs text-charcoal/60">
+              {paymentMethod === 'BKASH'
+                ? (config?.bkashApiEnabled ? 'You will be redirected to bKash to complete payment.' : 'Enter your bKash Transaction ID after sending payment.')
+                : 'Pay in cash when your order arrives.'}
+            </p>
           </section>
         </div>
 
@@ -119,7 +157,11 @@ export default function Checkout() {
             {p?.lines.map((l) => (
               <li key={l.variantId} className="flex gap-3 text-sm">
                 <div className="h-16 w-12 shrink-0 overflow-hidden bg-beige"><Img src={l.image} alt="" width={100} /></div>
-                <div className="min-w-0 flex-1"><p className="truncate">{l.name ?? 'Unavailable item'} × {l.quantity}</p><p className="text-xs text-charcoal/60">{[l.sizeLabel, l.colorName].filter(Boolean).join(' · ')}</p>{l.issue && <p role="alert" className="text-xs text-red-700">{l.issue}</p>}</div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{l.name ?? 'Unavailable item'} × {l.quantity}</p>
+                  <p className="text-xs text-charcoal/60">{[l.sizeLabel, l.colorName].filter(Boolean).join(' · ')}</p>
+                  {l.isPreOrder && <Badge className="mt-1 bg-charcoal text-gold">Pre-Order</Badge>}
+                </div>
                 <p>{formatBDT(l.lineTotal)}</p>
               </li>
             ))}
@@ -133,10 +175,17 @@ export default function Checkout() {
           </div>
 
           {p && <OrderSummary preview={p} />}
-          {!district && <p className="text-xs text-charcoal/60">Select your district to see the exact delivery charge.</p>}
+          {!district && <p className="text-xs text-charcoal/60">Select your district to see delivery charge (৳80 inside Chittagong, ৳150 outside).</p>}
           {p && !p.ok && <p role="alert" className="text-sm text-red-700">Some items need attention. {buyId ? 'Choose a different size or quantity.' : <Link to="/cart" className="underline">Review your cart</Link>}</p>}
+          {p?.hasPreOrder && !bkashAvailable && <p role="alert" className="text-sm text-red-700">bKash is not configured yet in Store Settings.</p>}
           {place.isError && <p role="alert" className="text-sm text-red-700">{errorMessage(place.error)}</p>}
-          <Button type="submit" size="lg" className="w-full" disabled={blocked || place.isPending}>{place.isPending ? 'Placing order…' : `Place order${p ? ' · ' + formatBDT(p.total) : ''}`}</Button>
+          <Button type="submit" size="lg" className="w-full" disabled={blocked || place.isPending}>
+            {place.isPending
+              ? 'Placing order…'
+              : p?.hasPreOrder
+                ? `Pay 50% Advance (${formatBDT(p.advanceAmount)})`
+                : `Place order${p ? ' · ' + formatBDT(p.total) : ''}`}
+          </Button>
         </aside>
       </form>
     </div>
