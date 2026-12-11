@@ -11,7 +11,7 @@ import { useLookups } from '../lookups';
 interface VariantRow { key: string; id?: string; sizeLabel: string; colorId: string; price: string; stock: string; isActive: boolean }
 interface ImageRow { key: string; id?: string; url: string; publicId: string; alt: string; colorId: string; isNew?: boolean }
 interface ServerProduct {
-  id: string; name: string; slug: string; sku: string; categoryId?: string; description: string; shortDescription: string; regularPrice: string; salePrice: string | null; status: string; isFeatured: boolean; isNewArrival: boolean; weightGrams: number | null; tags: string[]; seoTitle: string | null; seoDescription: string | null;
+  id: string; name: string; slug: string; sku: string; categoryId?: string; description: string; shortDescription: string; regularPrice: string; salePrice: string | null; status: string; isFeatured: boolean; isNewArrival: boolean; isPreOrder: boolean; weightGrams: number | null; tags: string[]; seoTitle: string | null; seoDescription: string | null;
   brand: { id: string } | null; category: { id: string };
   images: { id: string; url: string; publicId: string; alt: string | null; colorId: string | null }[];
   variants: { id: string; sizeLabel: string | null; color: { id: string } | null; priceOverride: string | null; stock: number; isActive: boolean }[];
@@ -28,7 +28,7 @@ export default function ProductEditor() {
   const { data: lk } = useLookups();
   const existing = useQuery({ queryKey: ['admin', 'product', id], queryFn: () => api<{ product: ServerProduct }>(`/admin/products/${id}`).then((r) => r.product), enabled: !!id });
 
-  const [f, setF] = useState({ name: '', slug: '', sku: '', categoryId: '', brandId: '', shortDescription: '', description: '', regularPrice: '', salePrice: '', status: 'DRAFT', isFeatured: false, isNewArrival: false, weightGrams: '', tags: '', seoTitle: '', seoDescription: '' });
+  const [f, setF] = useState({ name: '', slug: '', sku: '', categoryId: '', brandId: '', shortDescription: '', description: '', regularPrice: '', salePrice: '', status: 'DRAFT', isFeatured: false, isNewArrival: false, isPreOrder: false, weightGrams: '', tags: '', seoTitle: '', seoDescription: '' });
   const [variants, setVariants] = useState<VariantRow[]>([{ ...blankVariant() }]);
   const [images, setImages] = useState<ImageRow[]>([]);
   const [preset, setPreset] = useState('');
@@ -38,7 +38,7 @@ export default function ProductEditor() {
   useEffect(() => {
     const p = existing.data;
     if (!p) return;
-    setF({ name: p.name, slug: p.slug, sku: p.sku, categoryId: p.category.id, brandId: p.brand?.id ?? '', shortDescription: p.shortDescription, description: p.description, regularPrice: p.regularPrice, salePrice: p.salePrice ?? '', status: p.status, isFeatured: p.isFeatured, isNewArrival: p.isNewArrival, weightGrams: p.weightGrams?.toString() ?? '', tags: p.tags.join(', '), seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '' });
+    setF({ name: p.name, slug: p.slug, sku: p.sku, categoryId: p.category.id, brandId: p.brand?.id ?? '', shortDescription: p.shortDescription, description: p.description, regularPrice: p.regularPrice, salePrice: p.salePrice ?? '', status: p.status, isFeatured: p.isFeatured, isNewArrival: p.isNewArrival, isPreOrder: p.isPreOrder, weightGrams: p.weightGrams?.toString() ?? '', tags: p.tags.join(', '), seoTitle: p.seoTitle ?? '', seoDescription: p.seoDescription ?? '' });
     setVariants(p.variants.map((v) => ({ key: uid(), id: v.id, sizeLabel: v.sizeLabel ?? '', colorId: v.color?.id ?? '', price: v.priceOverride ?? '', stock: String(v.stock), isActive: v.isActive })));
     setImages(p.images.map((i) => ({ key: uid(), id: i.id, url: i.url, publicId: i.publicId, alt: i.alt ?? '', colorId: i.colorId ?? '' })));
   }, [existing.data]);
@@ -54,13 +54,13 @@ export default function ProductEditor() {
     const have = new Set(variants.map((v) => `${v.sizeLabel.toLowerCase()}|${v.colorId}`));
     const add: VariantRow[] = [];
     for (const c of colorList) for (const label of sys.options) if (!have.has(`${label.toLowerCase()}|${c}`)) add.push({ ...blankVariant(), sizeLabel: label, colorId: c });
-    const base = variants.length === 1 && !variants[0].sizeLabel && !variants[0].colorId && !variants[0].id && variants[0].stock === '0' ? [] : variants; // drop the untouched placeholder row
+    const base = variants.length === 1 && !variants[0].sizeLabel && !variants[0].colorId && !variants[0].id && variants[0].stock === '0' ? [] : variants;
     setVariants([...base, ...add]);
   };
 
   const removeImage = async (img: ImageRow) => {
     setImages((p) => p.filter((x) => x.key !== img.key));
-    if (img.isNew) await api('/admin/uploads', { method: 'DELETE', body: { publicId: img.publicId } }).catch(() => undefined); // never saved: remove from Cloudinary now
+    if (img.isNew) await api('/admin/uploads', { method: 'DELETE', body: { publicId: img.publicId } }).catch(() => undefined);
   };
 
   const save = useMutation({
@@ -68,7 +68,7 @@ export default function ProductEditor() {
       const payload = {
         name: f.name.trim(), slug: f.slug.trim() || undefined, sku: f.sku.trim() || undefined, categoryId: f.categoryId, brandId: f.brandId || null,
         shortDescription: f.shortDescription, description: f.description, regularPrice: f.regularPrice, salePrice: f.salePrice === '' ? null : f.salePrice,
-        status: f.status, isFeatured: f.isFeatured, isNewArrival: f.isNewArrival, weightGrams: f.weightGrams === '' ? null : Number(f.weightGrams),
+        status: f.status, isFeatured: f.isFeatured, isNewArrival: f.isNewArrival, isPreOrder: f.isPreOrder, weightGrams: f.weightGrams === '' ? null : Number(f.weightGrams),
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean), seoTitle: f.seoTitle || null, seoDescription: f.seoDescription || null,
         variants: variants.map((v) => ({ id: v.id, sizeLabel: v.sizeLabel.trim() || null, colorId: v.colorId || null, price: v.price === '' ? null : v.price, stock: Number(v.stock || 0), isActive: v.isActive })),
         images: images.map((i) => ({ id: i.id, url: i.url, publicId: i.publicId, alt: i.alt || null, colorId: i.colorId || null })),
@@ -113,7 +113,11 @@ export default function ProductEditor() {
             <div><Label htmlFor="tags">Tags (comma separated)</Label><Input id="tags" value={f.tags} onChange={(e) => set('tags', e.target.value)} /></div>
             <div><Label htmlFor="w">Weight (grams, optional)</Label><Input id="w" inputMode="numeric" value={f.weightGrams} onChange={(e) => set('weightGrams', e.target.value.replace(/\D/g, ''))} /></div>
             <div><Label htmlFor="status">Status</Label><Select id="status" value={f.status} onChange={(e) => set('status', e.target.value)}><option value="DRAFT">Draft (hidden)</option><option value="ACTIVE">Published</option><option value="ARCHIVED">Archived (hidden)</option></Select></div>
-            <div className="flex items-end gap-6 pb-2 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={f.isFeatured} onChange={(e) => set('isFeatured', e.target.checked)} /> Featured</label><label className="flex items-center gap-2"><input type="checkbox" checked={f.isNewArrival} onChange={(e) => set('isNewArrival', e.target.checked)} /> New arrival</label></div>
+            <div className="flex flex-wrap items-end gap-5 pb-2 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={f.isFeatured} onChange={(e) => set('isFeatured', e.target.checked)} /> Featured</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={f.isNewArrival} onChange={(e) => set('isNewArrival', e.target.checked)} /> New arrival</label>
+              <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={f.isPreOrder} onChange={(e) => set('isPreOrder', e.target.checked)} /> Pre-order (50% bKash advance)</label>
+            </div>
           </div>
         </Card>
 
@@ -122,7 +126,7 @@ export default function ProductEditor() {
           <p className="mb-4 text-xs text-charcoal/60">Each row is one variant with its own stock. Type any size value (S, 41, Medium, One Size…) or generate rows from a preset. A product with no sizes or colors needs just one row with the stock.</p>
           <div className="mb-4 grid gap-3 border border-dashed border-charcoal/20 p-3 sm:grid-cols-[200px_1fr_auto]">
             <div><Label htmlFor="preset">Size preset</Label><Select id="preset" value={preset} onChange={(e) => setPreset(e.target.value)}><option value="">Choose…</option>{lk?.sizeSystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>
-            <div><Label>Colors (optional)</Label><div className="flex flex-wrap gap-3 text-sm">{colorOpts.map((c) => <label key={c.id} className="flex items-center gap-1"><input type="checkbox" checked={genColors.includes(c.id)} onChange={(e) => setGenColors((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} /><span className="inline-block h-3 w-3 border" style={{ background: c.hex }} /> {c.name}</label>)}{colorOpts.length === 0 && <span className="text-xs text-charcoal/50">Add colors under Categories & sizes.</span>}</div></div>
+            <div><Label>Colors (optional)</Label><div className="flex flex-wrap gap-3 text-sm">{colorOpts.map((c) => <label key={c.id} className="flex items-center gap-1"><input type="checkbox" checked={genColors.includes(c.id)} onChange={(e) => setGenColors((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} /><span className="inline-block h-3 w-3 border" style={{ background: c.hex }} /> {c.name}</label>))}{colorOpts.length === 0 && <span className="text-xs text-charcoal/50">Add colors under Categories & sizes.</span>}</div></div>
             <div className="flex items-end"><Button variant="outline" disabled={!preset} onClick={generate}>Generate rows</Button></div>
           </div>
           <div className="overflow-x-auto">
