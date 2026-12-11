@@ -15,10 +15,11 @@ export function ProductCard({ p, index = 0 }: { p: CardProduct; index?: number }
             <Img src={p.secondImage} alt="" width={420} sizes="(min-width:1024px) 25vw, (min-width:640px) 33vw, 50vw" className="absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
           )}
           <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
+            {p.isPreOrder && <Badge className="bg-charcoal text-gold">Pre-Order</Badge>}
             {p.isNew && <Badge>New</Badge>}
             {p.discountPercent > 0 && <Badge className="bg-gold text-charcoal">-{p.discountPercent}%</Badge>}
           </div>
-          {!p.inStock && (
+          {!p.inStock && !p.isPreOrder && (
             <div className="absolute inset-x-0 bottom-0 bg-charcoal/80 py-1.5 text-center text-xs uppercase tracking-widest text-ivory">Sold out</div>
           )}
         </div>
