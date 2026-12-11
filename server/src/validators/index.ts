@@ -9,7 +9,7 @@ const bool = z
   .transform((v) => v === 'true' || v === '1')
   .optional();
 
-/** Money amount: accepts "850", "850.50" or 850.5; max 2 decimals, 0 – 10,000,000. Returns a Decimal. */
+/** Money amount: accepts "850", "850.50" or 850.5; max 2 decimals, 0 - 10,000,000. Returns a Decimal. */
 export const amount = z.union([z.string(), z.number()]).transform((v, ctx) => {
   try {
     const d = new Prisma.Decimal(v);
@@ -104,6 +104,7 @@ export const productInputSchema = z
     status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).default('DRAFT'),
     isFeatured: z.boolean().default(false),
     isNewArrival: z.boolean().default(false),
+    isPreOrder: z.boolean().default(false),
     weightGrams: z.number().int().min(0).max(1_000_000).nullish().transform((v) => v ?? null),
     tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
     seoTitle: optionalText(160),
@@ -122,6 +123,7 @@ export const productInputSchema = z
     },
     { path: ['variants'], message: 'Two variants have the same size and color' },
   );
+
 export type ProductInput = z.infer<typeof productInputSchema>;
 
 export const categoryInputSchema = z.object({
@@ -218,6 +220,7 @@ export const orderInputSchema = z.object({
   }),
   paymentMethod: z.enum(['COD', 'BKASH', 'NAGAD', 'ONLINE']).default('COD'),
   couponCode: z.string().trim().max(40).optional(),
+  bkashTrxId: z.string().trim().min(4).max(60).optional(),
 });
 export type OrderInput = z.infer<typeof orderInputSchema>;
 
@@ -231,7 +234,8 @@ export const paymentStatusSchema = z.object({
   paymentStatus: z.enum(['UNPAID', 'PAID', 'FAILED', 'REFUNDED']),
   providerRef: z.string().trim().max(100).optional(),
 });
-export const orderNoteSchema = z.object({ internalNotes: z.string().trim().max(2000) });
+export const orderNotesSchema = z.object({ internalNotes: z.string().trim().max(2000) });
+export const orderNoteSchema = orderNotesSchema;
 export const adminOrderQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED']).optional(),
@@ -303,6 +307,7 @@ export const settingsSchema = z
     phone: optionalText(40),
     whatsapp: optionalText(40),
     address: optionalText(300),
+    bkashNumber: optionalText(40),
     facebookUrl: z.string().url().nullish().or(z.literal('')),
     instagramUrl: z.string().url().nullish().or(z.literal('')),
     youtubeUrl: z.string().url().nullish().or(z.literal('')),
