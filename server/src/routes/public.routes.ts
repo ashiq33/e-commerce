@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { env } from '../config/env';
-import { prisma } from '../config/prisma';
 import { availablePaymentMethods } from '../config/payments';
+import { prisma } from '../config/prisma';
 import { optionalAuth, requireAuth } from '../middleware/auth';
 import { newsletterLimiter, orderLimiter, searchLimiter, trackLimiter } from '../middleware/rateLimit';
+import { executeBkashPayment, isBkashApiConfigured } from '../services/bkash';
 import { validateCart } from '../services/cart';
 import { createOrder, trackOrder } from '../services/orders';
 import { bestSellers, getProductBySlug, listProducts, relatedProducts } from '../services/products';
@@ -22,7 +23,6 @@ r.get('/health', asyncHandler(async (_req, res) => {
   res.json({ ok: true });
 }));
 
-// ---------- storefront config ----------
 r.get('/settings/public', asyncHandler(async (_req, res) => {
   const s = await getSettings();
   const { id: _id, updatedAt: _u, ...rest } = s;
@@ -62,7 +62,6 @@ r.get('/banners', asyncHandler(async (req, res) => {
   res.set('Cache-Control', PUBLIC_CACHE).json({ banners });
 }));
 
-// ---------- products ----------
 r.get('/products', asyncHandler(async (req, res) => {
   res.json(await listProducts(productListQuery.parse(req.query)));
 }));
@@ -105,10 +104,9 @@ r.post('/products/:slug/reviews', requireAuth, asyncHandler(async (req, res) => 
   res.status(201).json({ ok: true, message: 'Thanks! Your review will appear after approval.' });
 }));
 
-// ---------- search ----------
 r.get('/search/suggest', searchLimiter, asyncHandler(async (req, res) => {
   const { q } = searchQuery.parse(req.query);
-  const ranked = (await rankProducts(q, 8));
+  const ranked = await rankProducts(q, 8);
   const rows = await prisma.product.findMany({ where: { id: { in: ranked.map((x) => x.id) } }, include: cardInclude });
   const byId = new Map(rows.map((p) => [p.id, p]));
   const items = ranked.map((x) => { const p = byId.get(x.id); return p ? { ...toCard(p), relevance: Number(x.score.toFixed(2)) } : null; }).filter(Boolean);
@@ -127,7 +125,6 @@ r.get('/search/popular', searchLimiter, asyncHandler(async (_req, res) => {
   res.set('Cache-Control', PUBLIC_CACHE).json({ terms });
 }));
 
-// ---------- cart / checkout / orders ----------
 r.post('/cart/validate', asyncHandler(async (req, res) => {
   const { items, district, couponCode } = cartValidateSchema.parse(req.body);
   res.json(await validateCart(items, { district, couponCode }));
@@ -135,13 +132,52 @@ r.post('/cart/validate', asyncHandler(async (req, res) => {
 
 r.get('/checkout/config', asyncHandler(async (_req, res) => {
   const s = await getSettings();
-  res.json({ paymentMethods: availablePaymentMethods(), divisions: DIVISIONS, deliveryChargeDhaka: s.deliveryChargeDhaka, deliveryChargeOutside: s.deliveryChargeOutside, freeDeliveryThreshold: s.freeDeliveryThreshold });
+  const bkashNumber = s.bkashNumber || process.env.BKASH_NUMBER || null;
+  res.json({
+    paymentMethods: availablePaymentMethods({ hasBkashNumber: Boolean(bkashNumber) }),
+    bkashNumber,
+    bkashApiEnabled: isBkashApiConfigured(),
+    divisions: DIVISIONS,
+    deliveryChargeDhaka: s.deliveryChargeDhaka,
+    deliveryChargeOutside: s.deliveryChargeOutside,
+    freeDeliveryThreshold: s.freeDeliveryThreshold,
+  });
 }));
 
 r.post('/orders', orderLimiter, optionalAuth, asyncHandler(async (req, res) => {
-  const order = await createOrder(orderInputSchema.parse(req.body), req.user?.id);
+  const { order, redirectUrl } = await createOrder(orderInputSchema.parse(req.body), req.user?.id);
   cache.invalidate('admin:dashboard');
-  res.status(201).json({ order: { orderNumber: order.orderNumber, total: order.total, status: order.status, paymentMethod: order.paymentMethod } });
+  res.status(201).json({
+    order: {
+      orderNumber: order.orderNumber,
+      total: order.total,
+      status: order.status,
+      paymentMethod: order.paymentMethod,
+      isPreOrder: order.isPreOrder,
+      advanceAmount: order.advanceAmount,
+      dueAmount: order.dueAmount,
+    },
+    redirectUrl,
+  });
+}));
+
+r.get('/payments/bkash/callback', asyncHandler(async (req, res) => {
+  const paymentID = String(req.query.paymentID ?? '');
+  const status = String(req.query.status ?? '');
+  const clientUrl = env.CLIENT_URL.replace(/\/$/, '');
+  if (status !== 'success' || !paymentID) return res.redirect(`${clientUrl}/cart?payment=cancelled`);
+  const result = await executeBkashPayment(paymentID);
+  const payment = await prisma.payment.findFirst({ where: { providerRef: paymentID }, include: { order: true } });
+  if (!payment) return res.redirect(`${clientUrl}/cart?payment=not_found`);
+  if (result.paid) {
+    await prisma.$transaction([
+      prisma.payment.update({ where: { id: payment.id }, data: { status: 'PAID', providerRef: result.trxID, paidAt: new Date() } }),
+      prisma.order.update({ where: { id: payment.orderId }, data: { paymentStatus: 'PAID', status: 'CONFIRMED', bkashTrxId: result.trxID } }),
+    ]);
+    cache.invalidate('admin:dashboard');
+    return res.redirect(`${clientUrl}/order-success/${payment.order.orderNumber}`);
+  }
+  return res.redirect(`${clientUrl}/cart?payment=failed`);
 }));
 
 r.post('/orders/track', trackLimiter, asyncHandler(async (req, res) => {
@@ -149,14 +185,12 @@ r.post('/orders/track', trackLimiter, asyncHandler(async (req, res) => {
   res.json({ order: await trackOrder(orderNumber, phone) });
 }));
 
-// ---------- newsletter ----------
 r.post('/newsletter', newsletterLimiter, asyncHandler(async (req, res) => {
   const { email } = newsletterSchema.parse(req.body);
   await prisma.newsletterSubscriber.upsert({ where: { email }, update: {}, create: { email } });
   res.status(201).json({ ok: true });
 }));
 
-// ---------- sitemap ----------
 r.get('/sitemap.xml', asyncHandler(async (_req, res) => {
   const [products, categories] = await Promise.all([
     prisma.product.findMany({ where: { status: 'ACTIVE' }, select: { slug: true, updatedAt: true } }),
