@@ -53,8 +53,9 @@ export function toCard(p: CardProduct) {
     secondImage: p.images[1]?.url ?? null,
     isNew: p.isNewArrival,
     isFeatured: p.isFeatured,
-    inStock: p.variants.some((v) => qty(v) > 0),
-    sizes: [...sizes.entries()].map(([label, inStock]) => ({ label, inStock })),
+    isPreOrder: p.isPreOrder,
+    inStock: p.isPreOrder || p.variants.some((v) => qty(v) > 0),
+    sizes: [...sizes.entries()].map(([label, inStock]) => ({ label, inStock: p.isPreOrder || inStock })),
   };
 }
 
@@ -72,6 +73,7 @@ export function toDetail(p: DetailProduct, opts: { includeInactive: boolean }) {
     status: p.status,
     isFeatured: p.isFeatured,
     isNewArrival: p.isNewArrival,
+    isPreOrder: p.isPreOrder,
     weightGrams: p.weightGrams,
     tags: p.tags,
     seoTitle: p.seoTitle,
@@ -95,10 +97,10 @@ export function toDetail(p: DetailProduct, opts: { includeInactive: boolean }) {
         priceOverride: v.price,
         stock,
         isActive: v.isActive,
-        available: v.isActive && stock > 0,
+        available: v.isActive && (p.isPreOrder || stock > 0),
       };
     }),
-    inStock: variants.some((v) => v.isActive && qty(v) > 0),
+    inStock: variants.some((v) => v.isActive && (p.isPreOrder || qty(v) > 0)),
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };
