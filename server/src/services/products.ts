@@ -12,8 +12,6 @@ import { destroyImages } from './upload';
 
 const SALES_STATUSES = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'] as const;
 
-// ---------------------------------------------------------------- public listing
-
 async function categoryIdsFor(slug: string) {
   const rows = await prisma.category.findMany({
     where: { isActive: true, OR: [{ slug }, { parent: { slug } }] },
@@ -106,7 +104,7 @@ export async function relatedProducts(slug: string, limit = 8) {
   return rows.map(toCard);
 }
 
-// ---------------------------------------------------------------- admin
+// ------------------------------------------------------------------ admin
 
 export async function listAdminProducts(q: { q?: string; status?: 'DRAFT' | 'ACTIVE' | 'ARCHIVED'; categoryId?: string; page: number; limit: number }) {
   const where: Prisma.ProductWhereInput = {
@@ -136,6 +134,7 @@ export async function listAdminProducts(q: { q?: string; status?: 'DRAFT' | 'ACT
       status: p.status,
       isFeatured: p.isFeatured,
       isNewArrival: p.isNewArrival,
+      isPreOrder: p.isPreOrder,
       category: p.category.name,
       brand: p.brand?.name ?? null,
       currentPrice: p.currentPrice,
@@ -167,6 +166,7 @@ function baseData(input: ProductInput) {
     status: input.status,
     isFeatured: input.isFeatured,
     isNewArrival: input.isNewArrival,
+    isPreOrder: input.isPreOrder,
     weightGrams: input.weightGrams,
     tags: input.tags,
     seoTitle: input.seoTitle,
@@ -208,7 +208,6 @@ async function syncVariants(tx: Tx, product: { id: string; sku: string }, varian
   const colors = await tx.color.findMany({ where: { id: { in: colorIds } } });
   const colorName = new Map(colors.map((c) => [c.id, c.name]));
 
-  // Variants removed in the form: delete them, or just disable them if customers already ordered them.
   const keep = new Set(variants.filter((v) => v.id).map((v) => v.id!));
   for (const ex of existing) {
     if (keep.has(ex.id)) continue;
@@ -286,7 +285,6 @@ export async function deleteProduct(id: string, userId?: string) {
   if (!p) throw notFound('Product not found');
   const ordered = await prisma.orderItem.count({ where: { productId: id } });
   if (ordered > 0) {
-    // Keep order history intact: archive instead of deleting.
     await prisma.product.update({ where: { id }, data: { status: 'ARCHIVED' } });
     await audit(userId, 'product.archive', 'Product', id, { reason: 'has orders' });
     return { deleted: false, archived: true };
