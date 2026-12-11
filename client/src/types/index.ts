@@ -1,4 +1,3 @@
-// Shapes of the data returned by the API. Money values are STRINGS (never do maths on them in the browser).
 export interface CardProduct {
   id: string;
   name: string;
@@ -14,6 +13,7 @@ export interface CardProduct {
   secondImage: string | null;
   isNew: boolean;
   isFeatured: boolean;
+  isPreOrder: boolean;
   inStock: boolean;
   sizes: { label: string; inStock: boolean }[];
   relevance?: number;
@@ -41,6 +41,7 @@ export interface ProductDetail {
   salePrice: string | null;
   currentPrice: string;
   discountPercent: number;
+  isPreOrder: boolean;
   brand: { id: string; name: string; slug: string } | null;
   category: { id: string; name: string; slug: string; parent: { name: string; slug: string } | null };
   images: { id: string; url: string; alt: string | null; colorId: string | null }[];
@@ -88,6 +89,7 @@ export interface Settings {
   phone: string | null;
   whatsapp: string | null;
   address: string | null;
+  bkashNumber: string | null;
   facebookUrl: string | null;
   instagramUrl: string | null;
   youtubeUrl: string | null;
@@ -120,6 +122,7 @@ export interface CartLine {
   unitPrice: string;
   lineTotal: string;
   stock: number;
+  isPreOrder: boolean;
   issue: string | null;
   productId: string | null;
   name: string | null;
@@ -131,6 +134,9 @@ export interface CartLine {
 
 export interface CartPreview {
   ok: boolean;
+  hasPreOrder: boolean;
+  advanceAmount: string;
+  dueAmount: string;
   lines: CartLine[];
   couponError: string | null;
   couponCode: string | null;
@@ -146,6 +152,9 @@ export interface TrackedOrder {
   status: string;
   paymentMethod: string;
   paymentStatus: string;
+  isPreOrder?: boolean;
+  advanceAmount?: string;
+  dueAmount?: string;
   createdAt: string;
   customerName: string;
   division: string;
@@ -156,5 +165,4 @@ export interface TrackedOrder {
   deliveryCharge: string;
   total: string;
   items: { productName: string; sizeLabel: string | null; colorName: string | null; imageUrl: string | null; unitPrice: string; quantity: number; lineTotal: string }[];
-  timeline: { status: string; at: string }[];
 }
