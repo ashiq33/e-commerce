@@ -1,7 +1,5 @@
-// Payment architecture.
-// Cash on Delivery is always available. Every other method needs a provider class that implements
-// PaymentProvider AND is registered below AND has its credentials configured. Until then the method is
-// NOT offered at checkout and the API rejects it. (bKash/Nagad providers are intentionally not registered yet.)
+import { isBkashApiConfigured } from '../services/bkash';
+
 export type PaymentMethodKey = 'COD' | 'BKASH' | 'NAGAD' | 'ONLINE';
 
 export interface PaymentProvider {
@@ -18,10 +16,16 @@ export function registerPaymentProvider(provider: PaymentProvider) {
   registry.set(provider.key, provider);
 }
 
-export function availablePaymentMethods(): { key: PaymentMethodKey; label: string }[] {
+export function availablePaymentMethods(opts?: { hasBkashNumber?: boolean }): { key: PaymentMethodKey; label: string }[] {
   const list: { key: PaymentMethodKey; label: string }[] = [{ key: 'COD', label: 'Cash on Delivery' }];
-  for (const p of registry.values()) if (p.isConfigured()) list.push({ key: p.key, label: p.label });
+  if (isBkashApiConfigured() || opts?.hasBkashNumber || Boolean(process.env.BKASH_NUMBER)) {
+    list.push({ key: 'BKASH', label: 'bKash' });
+  }
+  for (const p of registry.values()) {
+    if (p.isConfigured() && !list.some((m) => m.key === p.key)) list.push({ key: p.key, label: p.label });
+  }
   return list;
 }
 
-export const isPaymentMethodAvailable = (key: PaymentMethodKey) => availablePaymentMethods().some((m) => m.key === key);
+export const isPaymentMethodAvailable = (key: PaymentMethodKey, opts?: { hasBkashNumber?: boolean }) =>
+  availablePaymentMethods(opts).some((m) => m.key === key);
