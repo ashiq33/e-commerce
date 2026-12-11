@@ -5,7 +5,7 @@ import { api, errorMessage } from '@/lib/api';
 import { Card, ImageUploader, Notice, PageHeader } from '../components/kit';
 
 type S = Record<string, string | boolean | null>;
-const TEXT = ['storeName', 'tagline', 'email', 'phone', 'whatsapp', 'address', 'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'announcementText', 'deliveryChargeDhaka', 'deliveryChargeOutside', 'freeDeliveryThreshold', 'lowStockThreshold', 'seoTitle', 'seoDescription', 'ogImageUrl', 'gaMeasurementId', 'fbPixelId'];
+const TEXT = ['storeName', 'tagline', 'email', 'phone', 'whatsapp', 'address', 'bkashNumber', 'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'announcementText', 'deliveryChargeDhaka', 'deliveryChargeOutside', 'freeDeliveryThreshold', 'lowStockThreshold', 'seoTitle', 'seoDescription', 'ogImageUrl', 'gaMeasurementId', 'fbPixelId'];
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -22,26 +22,26 @@ export default function Settings() {
       for (const k of TEXT) body[k] = k === 'lowStockThreshold' ? Number(f[k]) : str(k);
       return api('/admin/settings', { method: 'PUT', body });
     },
-    onSuccess: () => { setMsg({ kind: 'success', text: 'Settings saved.' }); qc.invalidateQueries({ queryKey: ['admin', 'settings'] }); qc.invalidateQueries({ queryKey: ['settings'] }); },
+    onSuccess: () => { setMsg({ kind: 'success', text: 'Settings saved.' }); qc.invalidateQueries({ queryKey: ['admin', 'settings'] }); qc.invalidateQueries({ queryKey: ['settings'] }); qc.invalidateQueries({ queryKey: ['checkout-config'] }); },
     onError: (e) => setMsg({ kind: 'error', text: errorMessage(e) }),
   });
 
   const T = ({ k, label, type = 'text', help }: { k: string; label: string; type?: string; help?: string }) => (
     <div><Label htmlFor={k}>{label}</Label><Input id={k} type={type} value={str(k)} onChange={(e) => set(k, e.target.value)} />{help && <p className="mt-1 text-xs text-charcoal/50">{help}</p>}</div>
   );
-  if (!data) return <p>Loading…</p>;
+  if (!data) return <p>Loading...</p>;
 
   return (
     <form className="max-w-4xl space-y-6" onSubmit={(e) => { e.preventDefault(); setMsg(null); save.mutate(); }}>
-      <PageHeader title="Store settings"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save settings'}</Button></PageHeader>
+      <PageHeader title="Store settings"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save settings'}</Button></PageHeader>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <Card>
         <h2 className="mb-4 font-sans text-base font-semibold">Store</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           {T({ k: 'storeName', label: 'Store name' })}{T({ k: 'tagline', label: 'Tagline' })}{T({ k: 'email', label: 'Email', type: 'email' })}{T({ k: 'phone', label: 'Phone' })}{T({ k: 'whatsapp', label: 'WhatsApp' })}
           <div className="sm:col-span-2"><Label htmlFor="address">Store address</Label><Textarea id="address" value={str('address')} onChange={(e) => set('address', e.target.value)} /></div>
-          <div><Label>Logo</Label><div className="flex items-center gap-3">{str('logoUrl') && <img src={str('logoUrl')} alt="" className="h-10" />}<ImageUploader multiple={false} folder="branding" label="Upload logo" onUploaded={(i) => { set('logoUrl', i[0].url); set('logoPublicId', i[0].publicId); }} />{str('logoUrl') && <button type="button" className="text-xs underline" onClick={() => { set('logoUrl', ''); set('logoPublicId', ''); }}>Remove</button>}</div></div>
-          <div><Label>Favicon</Label><div className="flex items-center gap-3">{str('faviconUrl') && <img src={str('faviconUrl')} alt="" className="h-8 w-8" />}<ImageUploader multiple={false} folder="branding" label="Upload favicon" onUploaded={(i) => set('faviconUrl', i[0].url)} /></div></div>
+          <div><Label>Logo</Label><div className="flex items-center gap-3">{str('logoUrl') && <img src={str('logoUrl')} alt="" className="h-10" />}<ImageUploader multiple={false} onUploaded={(i) => { set('logoUrl', i[0].url); set('logoPublicId', i[0].publicId); }} />{str('logoUrl') && <button type="button" className="text-xs underline" onClick={() => { set('logoUrl', ''); set('logoPublicId', ''); }}>Remove</button>}</div></div>
+          <div><Label>Favicon</Label><div className="flex items-center gap-3">{str('faviconUrl') && <img src={str('faviconUrl')} alt="" className="h-8 w-8" />}<ImageUploader multiple={false} onUploaded={(i) => set('faviconUrl', i[0].url)} /></div></div>
         </div>
       </Card>
       <Card>
@@ -54,9 +54,10 @@ export default function Settings() {
         {T({ k: 'announcementText', label: 'Announcement text' })}
       </Card>
       <Card>
-        <h2 className="mb-4 font-sans text-base font-semibold">Delivery & stock</h2>
+        <h2 className="mb-4 font-sans text-base font-semibold">Delivery, payments & stock</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          {T({ k: 'deliveryChargeDhaka', label: 'Delivery charge inside Dhaka (৳)' })}{T({ k: 'deliveryChargeOutside', label: 'Delivery charge outside Dhaka (৳)' })}
+          {T({ k: 'deliveryChargeDhaka', label: 'Delivery charge inside Chittagong (৳)' })}{T({ k: 'deliveryChargeOutside', label: 'Delivery charge outside Chittagong (৳)' })}
+          {T({ k: 'bkashNumber', label: 'bKash Number', help: 'Shown at checkout when using manual bKash TrxID (or set BKASH_APP_KEY/SECRET/USERNAME/PASSWORD in Render for automated checkout).' })}
           {T({ k: 'freeDeliveryThreshold', label: 'Free delivery threshold (৳)', help: 'Orders at or above this amount (after discount) get free delivery. 0 turns it off.' })}
           {T({ k: 'lowStockThreshold', label: 'Low-stock alert at or below', type: 'number' })}
         </div>
