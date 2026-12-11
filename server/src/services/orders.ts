@@ -7,26 +7,15 @@ import { AppError, conflict, forbidden, notFound } from '../utils/errors';
 import { dhakaYmd } from '../utils/dates';
 import { toCsv } from '../utils/csv';
 import { escapeHtml } from '../utils/html';
-import { formatBDT } from '../utils/money';
+import { D, formatBDT, money } from '../utils/money';
 import { normalizeBdPhone } from '../utils/phone';
 import { computeTotals } from '../utils/pricing';
 import type { OrderInput } from '../validators';
 import { audit } from './audit';
-import { loadLines, validateCoupon } from './cart';
+import { createBkashPayment, isBkashApiConfigured } from './bkash';
+import { isInsideChittagong, loadLines, validateCoupon } from './cart';
 import { changeStock, type Tx } from './inventory';
 import { getSettings } from './settings';
-
-// ============================ STOCK POLICY (read this first) ============================
-// 1. Placing an order checks that stock is available but does NOT reserve it. Order = PENDING.
-// 2. Stock is deducted exactly once, when an admin moves the order to CONFIRMED (or any later
-//    "active" status, if it was never confirmed). If stock ran out meanwhile, the confirmation is
-//    refused with an INSUFFICIENT_STOCK error and the order stays PENDING.
-// 3. Stock is restored exactly once when an order that had its stock deducted becomes CANCELLED or
-//    RETURNED.
-// 4. Order.stockDeducted is flipped with a conditional UPDATE (...WHERE stockDeducted = false), so two
-//    admins clicking at once, or a retried request, can never deduct or restore twice.
-// 5. Every change writes an InventoryTransaction (previous qty, new qty, reason, admin, order).
-// =========================================================================================
 
 const DEDUCT_STATES: OrderStatus[] = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
 const RESTORE_STATES: OrderStatus[] = ['CANCELLED', 'RETURNED'];
@@ -49,21 +38,35 @@ export function generateOrderNumber(now = new Date()): string {
   return `LT-${ymd}-${rand}`;
 }
 
-// ------------------------------------------------------------------ create
-
 export async function createOrder(input: OrderInput, userId?: string) {
-  if (!isPaymentMethodAvailable(input.paymentMethod)) {
-    throw new AppError(400, 'This payment method is not available right now', 'PAYMENT_UNAVAILABLE');
-  }
+  let createdOrder: Awaited<ReturnType<typeof placeOrder>> | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await prisma.$transaction((tx) => placeOrder(tx, input, userId));
+      createdOrder = await prisma.$transaction((tx) => placeOrder(tx, input, userId));
+      break;
     } catch (e) {
       const dupNumber = e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && String(e.meta?.target).includes('orderNumber');
       if (!dupNumber) throw e;
     }
   }
-  throw new AppError(500, 'Could not generate an order number, please try again');
+  if (!createdOrder) throw new AppError(500, 'Could not generate an order number, please try again');
+
+  let redirectUrl: string | null = null;
+  if (input.paymentMethod === 'BKASH' && isBkashApiConfigured() && !input.bkashTrxId) {
+    const payable = createdOrder.isPreOrder ? createdOrder.advanceAmount : createdOrder.total;
+    const apiBase = (process.env.API_PUBLIC_URL || '').replace(/\/+$/, '');
+    const callbackURL = apiBase ? `${apiBase}/api/payments/bkash/callback` : '';
+    const bkash = await createBkashPayment({
+      orderNumber: createdOrder.orderNumber,
+      amount: payable.toFixed(2),
+      callbackURL,
+      payerReference: input.customer.phone,
+    });
+    await prisma.payment.updateMany({ where: { orderId: createdOrder.id }, data: { providerRef: bkash.paymentID } });
+    redirectUrl = bkash.bkashURL;
+  }
+
+  return { order: createdOrder, redirectUrl };
 }
 
 async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
@@ -71,8 +74,18 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
   const problems = lines.filter((l) => l.issue).map((l) => ({ variantId: l.variantId, message: l.issue }));
   if (problems.length) throw new AppError(409, 'Some items in your cart are unavailable', 'CART_INVALID', problems);
 
+  const hasPreOrder = lines.some((l) => l.isPreOrder);
+  if (hasPreOrder && input.paymentMethod === 'COD') {
+    throw new AppError(400, 'Pre-order items require 50% advance payment via bKash. Cash on Delivery is only available for in-stock products.', 'COD_NOT_ALLOWED');
+  }
+
   const settings = await getSettings(tx);
-  const preSubtotal = lines.reduce((s, l) => s.plus(l.unitPrice.times(l.quantity)), new Prisma.Decimal(0));
+  const hasBkashNumber = Boolean(settings.bkashNumber || process.env.BKASH_NUMBER);
+  if (!isPaymentMethodAvailable(input.paymentMethod, { hasBkashNumber })) {
+    throw new AppError(400, 'This payment method is not available right now', 'PAYMENT_UNAVAILABLE');
+  }
+
+  const preSubtotal = lines.reduce((s, l) => s.plus(l.unitPrice.times(l.quantity)), D(0));
 
   let coupon = null;
   if (input.couponCode) {
@@ -84,9 +97,13 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
   const totals = computeTotals({
     lines,
     coupon,
-    isDhaka: input.customer.district.trim().toLowerCase() === 'dhaka',
+    isDhaka: isInsideChittagong(input.customer.district),
     delivery: { dhaka: settings.deliveryChargeDhaka, outside: settings.deliveryChargeOutside, freeThreshold: settings.freeDeliveryThreshold },
   });
+
+  const advanceAmount = hasPreOrder ? money(totals.total.dividedBy(2)) : D(0);
+  const dueAmount = money(totals.total.minus(advanceAmount));
+  const payableNow = hasPreOrder ? advanceAmount : totals.total;
 
   if (coupon) {
     const n = await tx.$executeRaw`UPDATE "Coupon" SET "usedCount" = "usedCount" + 1 WHERE id = ${coupon.id} AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`;
@@ -107,6 +124,10 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
       address: c.address,
       instructions: c.instructions ?? null,
       paymentMethod: input.paymentMethod,
+      isPreOrder: hasPreOrder,
+      advanceAmount,
+      dueAmount,
+      bkashTrxId: input.bkashTrxId ?? null,
       subtotal: totals.subtotal,
       discount: totals.discount,
       deliveryCharge: totals.deliveryCharge,
@@ -130,15 +151,13 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
           };
         }),
       },
-      payments: { create: { method: input.paymentMethod, amount: totals.total } },
-      history: { create: { toStatus: 'PENDING', note: 'Order placed', userId: userId ?? null } },
+      payments: { create: { method: input.paymentMethod, amount: payableNow, providerRef: input.bkashTrxId ?? null } },
+      history: { create: { toStatus: 'PENDING', note: hasPreOrder ? 'Pre-order placed (50% advance)' : 'Order placed', userId: userId ?? null } },
     },
     include: { items: true },
   });
   return order;
 }
-
-// ------------------------------------------------------------------ status changes
 
 export async function updateOrderStatus(orderId: string, to: OrderStatus, userId: string | undefined, note?: string) {
   const result = await prisma.$transaction(async (tx) => {
@@ -149,14 +168,21 @@ export async function updateOrderStatus(orderId: string, to: OrderStatus, userId
       throw conflict(`An order that is ${order.status.toLowerCase()} cannot be changed to ${to.toLowerCase()}`);
     }
 
-    // Sort so concurrent orders lock inventory rows in the same order (avoids deadlocks).
     const items = [...order.items].filter((i) => i.variantId).sort((a, b) => a.variantId!.localeCompare(b.variantId!));
 
     if (DEDUCT_STATES.includes(to)) {
       const claim = await tx.order.updateMany({ where: { id: orderId, stockDeducted: false }, data: { stockDeducted: true } });
       if (claim.count === 1) {
         for (const it of items) {
-          await changeStock(tx, { variantId: it.variantId!, delta: -it.quantity, type: 'ORDER_DEDUCT', reason: `Order ${order.orderNumber} ${to.toLowerCase()}`, userId, orderId });
+          if (order.isPreOrder) {
+            const inv = await tx.inventory.findUnique({ where: { variantId: it.variantId! } });
+            const deduct = Math.min(it.quantity, inv?.quantity ?? 0);
+            if (deduct > 0) {
+              await changeStock(tx, { variantId: it.variantId!, delta: -deduct, type: 'ORDER_DEDUCT', reason: `Pre-order ${order.orderNumber} ${to.toLowerCase()}`, userId, orderId });
+            }
+          } else {
+            await changeStock(tx, { variantId: it.variantId!, delta: -it.quantity, type: 'ORDER_DEDUCT', reason: `Order ${order.orderNumber} ${to.toLowerCase()}`, userId, orderId });
+          }
         }
       }
     } else if (RESTORE_STATES.includes(to)) {
@@ -194,15 +220,12 @@ export async function updatePaymentStatus(orderId: string, status: PaymentStatus
   return order;
 }
 
-/** A signed-in customer may cancel their own order only while it is still PENDING. */
 export async function cancelOwnOrder(orderNumber: string, userId: string) {
   const order = await prisma.order.findUnique({ where: { orderNumber } });
   if (!order || order.userId !== userId) throw notFound('Order not found');
   if (order.status !== 'PENDING') throw forbidden('This order can no longer be cancelled online. Please contact the shop.');
   return updateOrderStatus(order.id, 'CANCELLED', userId, 'Cancelled by customer');
 }
-
-// ------------------------------------------------------------------ reading
 
 const orderInclude = {
   items: true,
@@ -223,6 +246,9 @@ export function publicOrderView(o: Prisma.OrderGetPayload<{ include: { items: tr
     status: o.status,
     paymentMethod: o.paymentMethod,
     paymentStatus: o.paymentStatus,
+    isPreOrder: o.isPreOrder,
+    advanceAmount: o.advanceAmount,
+    dueAmount: o.dueAmount,
     createdAt: o.createdAt,
     customerName: o.customerName,
     division: o.division,
@@ -237,7 +263,6 @@ export function publicOrderView(o: Prisma.OrderGetPayload<{ include: { items: tr
   };
 }
 
-/** Tracking requires BOTH the order number and the phone number used at checkout. */
 export async function trackOrder(orderNumber: string, phone: string) {
   const o = await prisma.order.findUnique({ where: { orderNumber: orderNumber.trim().toUpperCase() }, include: { items: true, history: { orderBy: { createdAt: 'asc' } } } });
   const given = normalizeBdPhone(phone);
@@ -253,7 +278,7 @@ export async function listCustomerOrders(userId: string) {
 type AdminOrderFilters = { q?: string; status?: OrderStatus; paymentMethod?: 'COD' | 'BKASH' | 'NAGAD' | 'ONLINE'; paymentStatus?: PaymentStatus; customerId?: string; from?: Date; to?: Date };
 
 function adminWhere(f: AdminOrderFilters): Prisma.OrderWhereInput {
-  const to = f.to ? new Date(f.to.getTime() + 24 * 60 * 60 * 1000 - 1) : undefined; // include the whole "to" day
+  const to = f.to ? new Date(f.to.getTime() + 24 * 60 * 60 * 1000 - 1) : undefined;
   return {
     status: f.status,
     paymentMethod: f.paymentMethod,
@@ -286,6 +311,7 @@ export async function listOrdersForAdmin(f: AdminOrderFilters & { page: number; 
       status: o.status,
       paymentMethod: o.paymentMethod,
       paymentStatus: o.paymentStatus,
+      isPreOrder: o.isPreOrder,
       itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
       total: o.total,
     })),
@@ -316,9 +342,10 @@ export async function renderInvoiceHtml(orderId: string) {
 <h2>Invoice ${e(o.orderNumber)}</h2><p class="muted">Date: ${e(o.createdAt.toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' }))} · Payment: ${e(o.paymentMethod)} (${e(o.paymentStatus)})</p>
 <p><strong>${e(o.customerName)}</strong><br>${e(o.phone)}<br>${e(o.address)}, ${e(o.upazila)}, ${e(o.district)}, ${e(o.division)}</p>
 <table><thead><tr><th>Item</th><th class="r">Price</th><th class="r">Qty</th><th class="r">Total</th></tr></thead><tbody>${rows}</tbody></table>
-<table class="tot"><tr><td></td><td class="r">Subtotal</td><td class="r">${e(formatBDT(o.subtotal))}</td></tr>
-<tr><td></td><td class="r">Discount</td><td class="r">-${e(formatBDT(o.discount))}</td></tr>
-<tr><td></td><td class="r">Delivery</td><td class="r">${e(formatBDT(o.deliveryCharge))}</td></tr>
-<tr><td></td><td class="r"><strong>Total</strong></td><td class="r"><strong>${e(formatBDT(o.total))}</strong></td></tr></table>
+<table class="tot"><tr><td></td><td></td><td class="r">Subtotal</td><td class="r">${e(formatBDT(o.subtotal))}</td></tr>
+<tr><td></td><td></td><td class="r">Discount</td><td class="r">-${e(formatBDT(o.discount))}</td></tr>
+<tr><td></td><td></td><td class="r">Delivery</td><td class="r">${e(formatBDT(o.deliveryCharge))}</td></tr>
+<tr><td></td><td></td><td class="r"><strong>Total</strong></td><td class="r"><strong>${e(formatBDT(o.total))}</strong></td></tr>
+${o.isPreOrder ? `<tr><td></td><td></td><td class="r">50% Advance (bKash)</td><td class="r">${e(formatBDT(o.advanceAmount))}</td></tr><tr><td></td><td></td><td class="r">Due on Delivery (COD)</td><td class="r">${e(formatBDT(o.dueAmount))}</td></tr>` : ''}</table>
 <p class="muted">Thank you for shopping with ${e(s.storeName)}.</p></body></html>`;
 }
