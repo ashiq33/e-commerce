@@ -337,6 +337,7 @@ model Order {
   advanceAmount  Decimal                @default(0) @db.Decimal(12, 2)
   dueAmount      Decimal                @default(0) @db.Decimal(12, 2)
   bkashTrxId     String?
+  paymentRef     String?
   internalNotes  String?
   items          OrderItem[]
   payments       Payment[]
@@ -476,6 +477,11 @@ model StoreSettings {
   whatsapp              String?
   address               String?
   bkashNumber           String?
+  nagadNumber           String?
+  rocketNumber          String?
+  bankDetails           String?
+  cardPaymentEnabled    Boolean  @default(false)
+  cardInstructions      String?
   facebookUrl           String?
   instagramUrl          String?
   youtubeUrl            String?
@@ -495,7 +501,6 @@ model StoreSettings {
   fbPixelId             String?
   updatedAt             DateTime @updatedAt
 }
-
 model NewsletterSubscriber {
   id        String   @id @default(cuid())
   email     String   @unique
