@@ -223,10 +223,6 @@ export const orderInputSchema = z.object({
   bkashTrxId: z.string().trim().min(4).max(60).optional(),
   paymentRef: z.string().trim().min(2).max(120).optional(),
 });
-  paymentMethod: z.enum(['COD', 'BKASH', 'NAGAD', 'ONLINE']).default('COD'),
-  couponCode: z.string().trim().max(40).optional(),
-  bkashTrxId: z.string().trim().min(4).max(60).optional(),
-});
 export type OrderInput = z.infer<typeof orderInputSchema>;
 
 export const trackSchema = z.object({ orderNumber: z.string().trim().min(5).max(40), phone: phoneSchema });
@@ -244,7 +240,7 @@ export const orderNoteSchema = orderNotesSchema;
 export const adminOrderQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED']).optional(),
-  paymentMethod: z.enum(['COD', 'BKASH', 'NAGAD', 'ONLINE']).optional(),
+  paymentMethod: z.enum(['COD', 'BKASH', 'NAGAD', 'ROCKET', 'CARD', 'BANK_TRANSFER', 'ONLINE']).optional(),
   paymentStatus: z.enum(['UNPAID', 'PAID', 'FAILED', 'REFUNDED']).optional(),
   customerId: z.string().optional(),
   from: z.coerce.date().optional(),
