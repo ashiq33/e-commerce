@@ -5,7 +5,7 @@ import { api, errorMessage } from '@/lib/api';
 import { Card, ImageUploader, Notice, PageHeader } from '../components/kit';
 
 type S = Record<string, string | boolean | null>;
-const TEXT = ['storeName', 'tagline', 'email', 'phone', 'whatsapp', 'address', 'bkashNumber', 'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'announcementText', 'deliveryChargeDhaka', 'deliveryChargeOutside', 'freeDeliveryThreshold', 'lowStockThreshold', 'seoTitle', 'seoDescription', 'ogImageUrl', 'gaMeasurementId', 'fbPixelId'];
+const TEXT = ['storeName', 'tagline', 'email', 'phone', 'whatsapp', 'address', 'bkashNumber', 'nagadNumber', 'rocketNumber', 'bankDetails', 'cardInstructions', 'facebookUrl', 'instagramUrl', 'youtubeUrl', 'tiktokUrl', 'announcementText', 'deliveryChargeDhaka', 'deliveryChargeOutside', 'freeDeliveryThreshold', 'lowStockThreshold', 'seoTitle', 'seoDescription', 'ogImageUrl', 'gaMeasurementId', 'fbPixelId'];
 
 export default function Settings() {
   const qc = useQueryClient();
@@ -18,7 +18,13 @@ export default function Settings() {
 
   const save = useMutation({
     mutationFn: () => {
-      const body: Record<string, unknown> = { announcementActive: !!f.announcementActive, logoUrl: str('logoUrl') || null, logoPublicId: str('logoPublicId') || null, faviconUrl: str('faviconUrl') || null };
+      const body: Record<string, unknown> = {
+        announcementActive: !!f.announcementActive,
+        cardPaymentEnabled: !!f.cardPaymentEnabled,
+        logoUrl: str('logoUrl') || null,
+        logoPublicId: str('logoPublicId') || null,
+        faviconUrl: str('faviconUrl') || null,
+      };
       for (const k of TEXT) body[k] = k === 'lowStockThreshold' ? Number(f[k]) : str(k);
       return api('/admin/settings', { method: 'PUT', body });
     },
@@ -32,7 +38,7 @@ export default function Settings() {
   if (!data) return <p>Loading...</p>;
 
   return (
-    <form className="max-w-4xl space-y-6" onSubmit={(e) => { e.preventDefault(); setMsg(null); save.mutate(); }}>
+    <form noValidate className="max-w-4xl space-y-6" onSubmit={(e) => { e.preventDefault(); setMsg(null); save.mutate(); }}>
       <PageHeader title="Store settings"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving...' : 'Save settings'}</Button></PageHeader>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <Card>
@@ -57,9 +63,23 @@ export default function Settings() {
         <h2 className="mb-4 font-sans text-base font-semibold">Delivery, payments & stock</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           {T({ k: 'deliveryChargeDhaka', label: 'Delivery charge inside Chittagong (৳)' })}{T({ k: 'deliveryChargeOutside', label: 'Delivery charge outside Chittagong (৳)' })}
-          {T({ k: 'bkashNumber', label: 'bKash Number', help: 'Shown at checkout when using manual bKash TrxID (or set BKASH_APP_KEY/SECRET/USERNAME/PASSWORD in Render for automated checkout).' })}
+          {T({ k: 'bkashNumber', label: 'bKash Number', help: 'Shown at checkout when using manual bKash TrxID.' })}
+          {T({ k: 'nagadNumber', label: 'Nagad Number', help: 'Shown at checkout for Nagad payments.' })}
+          {T({ k: 'rocketNumber', label: 'Rocket Number', help: 'Shown at checkout for Rocket payments.' })}
           {T({ k: 'freeDeliveryThreshold', label: 'Free delivery threshold (৳)', help: 'Orders at or above this amount (after discount) get free delivery. 0 turns it off.' })}
           {T({ k: 'lowStockThreshold', label: 'Low-stock alert at or below', type: 'number' })}
+          <div className="sm:col-span-2">
+            <Label htmlFor="bankDetails">Bank Transfer Details</Label>
+            <Textarea id="bankDetails" placeholder="Bank name, Account name, Account number, Branch / Routing no." value={str('bankDetails')} onChange={(e) => set('bankDetails', e.target.value)} />
+          </div>
+          <div className="sm:col-span-2 space-y-2 border-t border-charcoal/10 pt-3">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={!!f.cardPaymentEnabled} onChange={(e) => set('cardPaymentEnabled', e.target.checked)} />
+              Enable Visa / Mastercard payment option
+            </label>
+            <Label htmlFor="cardInstructions">Visa / Mastercard payment instructions</Label>
+            <Textarea id="cardInstructions" placeholder="e.g. Payment link or card instructions shown at checkout" value={str('cardInstructions')} onChange={(e) => set('cardInstructions', e.target.value)} />
+          </div>
         </div>
         <p className="mt-3 text-xs text-charcoal/50">All prices are shown in Bangladeshi Taka (৳).</p>
       </Card>
