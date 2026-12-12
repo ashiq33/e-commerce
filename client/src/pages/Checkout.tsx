@@ -25,9 +25,20 @@ const schema = z.object({
   address: z.string().trim().min(5, 'Enter your full address'),
   instructions: z.string().max(300).optional(),
   paymentMethod: z.string().min(1),
-  bkashTrxId: z.string().trim().optional(),
+  paymentRef: z.string().trim().optional(),
 });
 type FormValues = z.infer<typeof schema>;
+
+interface CheckoutConfig {
+  paymentMethods: { key: string; label: string }[];
+  bkashNumber: string | null;
+  nagadNumber: string | null;
+  rocketNumber: string | null;
+  bankDetails: string | null;
+  cardPaymentEnabled: boolean;
+  cardInstructions: string | null;
+  bkashApiEnabled: boolean;
+}
 
 export default function Checkout() {
   useSeo({ title: 'Checkout', noindex: true });
@@ -42,9 +53,9 @@ export default function Checkout() {
 
   const { data: config } = useQuery({
     queryKey: ['checkout-config'],
-    queryFn: () => api<{ paymentMethods: { key: string; label: string }[]; bkashNumber: string | null; bkashApiEnabled: boolean }>('/checkout/config'),
+    queryFn: () => api<CheckoutConfig>('/checkout/config'),
   });
-  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { paymentMethod: 'COD', division: '', district: '', bkashTrxId: '' } });
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { paymentMethod: 'COD', division: '', district: '', paymentRef: '' } });
   const { register, handleSubmit, watch, setValue, formState: { errors } } = form;
   const division = watch('division');
   const district = watch('district');
@@ -63,21 +74,30 @@ export default function Checkout() {
   });
 
   const p = preview.data;
+  const methods = config?.paymentMethods ?? [{ key: 'COD', label: 'Cash on Delivery' }];
+  const advanceMethods = methods.filter((m) => m.key !== 'COD');
+
   useEffect(() => {
-    if (p?.hasPreOrder && paymentMethod === 'COD') setValue('paymentMethod', 'BKASH');
-  }, [p?.hasPreOrder, paymentMethod, setValue]);
+    if (p?.hasPreOrder && paymentMethod === 'COD' && advanceMethods.length > 0) {
+      setValue('paymentMethod', advanceMethods[0].key);
+    }
+  }, [p?.hasPreOrder, paymentMethod, advanceMethods, setValue]);
 
   const place = useMutation({
-    mutationFn: (v: FormValues) => api<{ order: { orderNumber: string; total: string }; redirectUrl?: string | null }>('/orders', {
-      method: 'POST',
-      body: {
-        items,
-        paymentMethod: v.paymentMethod,
-        bkashTrxId: v.paymentMethod === 'BKASH' && !config?.bkashApiEnabled ? (v.bkashTrxId?.trim() || undefined) : undefined,
-        couponCode: preview.data?.couponCode || undefined,
-        customer: { fullName: v.fullName, phone: v.phone, email: v.email || undefined, division: v.division, district: v.district, upazila: v.upazila, address: v.address, instructions: v.instructions || undefined },
-      },
-    }),
+    mutationFn: (v: FormValues) => {
+      const ref = v.paymentRef?.trim() || undefined;
+      return api<{ order: { orderNumber: string; total: string }; redirectUrl?: string | null }>('/orders', {
+        method: 'POST',
+        body: {
+          items,
+          paymentMethod: v.paymentMethod,
+          bkashTrxId: v.paymentMethod === 'BKASH' && !config?.bkashApiEnabled ? ref : undefined,
+          paymentRef: v.paymentMethod !== 'COD' && !(v.paymentMethod === 'BKASH' && config?.bkashApiEnabled) ? ref : undefined,
+          couponCode: preview.data?.couponCode || undefined,
+          customer: { fullName: v.fullName, phone: v.phone, email: v.email || undefined, division: v.division, district: v.district, upazila: v.upazila, address: v.address, instructions: v.instructions || undefined },
+        },
+      });
+    },
     onSuccess: (r) => {
       if (!buyId) clear();
       if (r.redirectUrl) {
@@ -92,10 +112,17 @@ export default function Checkout() {
     return <div className="container-x py-24 text-center"><h1 className="text-3xl">Nothing to check out</h1><Link to="/products" className="mt-4 inline-block underline">Continue shopping</Link></div>;
   }
 
-  const methods = config?.paymentMethods ?? [{ key: 'COD', label: 'Cash on Delivery' }];
-  const bkashAvailable = methods.some((m) => m.key === 'BKASH');
-  const needsManualTrx = paymentMethod === 'BKASH' && !config?.bkashApiEnabled;
-  const blocked = !p || !p.ok || (p.hasPreOrder && !bkashAvailable);
+  const hasAdvanceMethod = advanceMethods.length > 0;
+  const blocked = !p || !p.ok || (p.hasPreOrder && !hasAdvanceMethod);
+  const payableNow = p ? formatBDT(p.hasPreOrder ? p.advanceAmount : p.total) : '';
+  const showRefBox = paymentMethod !== 'COD' && !(paymentMethod === 'BKASH' && config?.bkashApiEnabled);
+
+  const refLabel =
+    paymentMethod === 'BKASH' ? 'bKash Transaction ID (TrxID)'
+      : paymentMethod === 'NAGAD' ? 'Nagad Transaction ID (TrxID)'
+        : paymentMethod === 'ROCKET' ? 'Rocket Transaction ID (TrxID)'
+          : paymentMethod === 'CARD' ? 'Card Payment Reference / Last 4 Digits'
+            : 'Bank Transfer Reference / Slip No.';
 
   return (
     <div className="container-x py-10">
@@ -108,8 +135,8 @@ export default function Checkout() {
               <div><Label htmlFor="fullName">Full name</Label><Input id="fullName" autoComplete="name" {...register('fullName')} /><FieldError message={errors.fullName?.message} /></div>
               <div><Label htmlFor="phone">Phone number</Label><Input id="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="01XXXXXXXXX" {...register('phone')} /><FieldError message={errors.phone?.message} /></div>
               <div className="sm:col-span-2"><Label htmlFor="email">Email (optional)</Label><Input id="email" type="email" autoComplete="email" {...register('email')} /><FieldError message={errors.email?.message} /></div>
-              <div><Label htmlFor="division">Division</Label><Select id="division" {...register('division')}><option value="">Select…</option>{DIVISION_LIST.map((d) => <option key={d}>{d}</option>)}</Select><FieldError message={errors.division?.message} /></div>
-              <div><Label htmlFor="district">District</Label><Select id="district" disabled={!division} {...register('district')}><option value="">Select…</option>{(DISTRICTS[division] ?? []).map((d) => <option key={d}>{d}</option>)}</Select><FieldError message={errors.district?.message} /></div>
+              <div><Label htmlFor="division">Division</Label><Select id="division" {...register('division')}><option value="">Select…</option>{DIVISION_LIST.map((d) => <option key={d} value={d}>{d}</option>)}</Select><FieldError message={errors.division?.message} /></div>
+              <div><Label htmlFor="district">District</Label><Select id="district" disabled={!division} {...register('district')}><option value="">Select…</option>{(DISTRICTS[division] ?? []).map((d) => <option key={d} value={d}>{d}</option>)}</Select><FieldError message={errors.district?.message} /></div>
               <div className="sm:col-span-2"><Label htmlFor="upazila">Upazila / Thana</Label><Input id="upazila" {...register('upazila')} /><FieldError message={errors.upazila?.message} /></div>
               <div className="sm:col-span-2"><Label htmlFor="address">Detailed address</Label><Textarea id="address" autoComplete="street-address" placeholder="House, road, area, landmark" {...register('address')} /><FieldError message={errors.address?.message} /></div>
               <div className="sm:col-span-2"><Label htmlFor="instructions">Delivery instructions (optional)</Label><Textarea id="instructions" {...register('instructions')} /></div>
@@ -120,7 +147,7 @@ export default function Checkout() {
             <h2 className="mb-4 text-2xl">Payment</h2>
             {p?.hasPreOrder && (
               <p className="mb-3 border border-gold/50 bg-beige/60 p-3 text-xs text-charcoal">
-                Your order includes a pre-order item. <strong>50% advance payment via bKash ({formatBDT(p.advanceAmount)})</strong> is required now; the remaining <strong>{formatBDT(p.dueAmount)}</strong> is Cash on Delivery. Full Cash on Delivery is only available for in-stock items.
+                Your order includes a pre-order item. <strong>50% advance payment ({formatBDT(p.advanceAmount)})</strong> is required now; the remaining <strong>{formatBDT(p.dueAmount)}</strong> is Cash on Delivery. Full Cash on Delivery is only available for in-stock items.
               </p>
             )}
             <div className="space-y-2">
@@ -134,19 +161,35 @@ export default function Checkout() {
                 );
               })}
             </div>
-            {needsManualTrx && (
+            {showRefBox && (
               <div className="mt-4 space-y-2 border border-charcoal/20 bg-white p-4 text-sm">
-                {config?.bkashNumber && <p>Send <strong>{p ? formatBDT(p.hasPreOrder ? p.advanceAmount : p.total) : ''}</strong> to bKash: <strong>{config.bkashNumber}</strong></p>}
+                {paymentMethod === 'BKASH' && config?.bkashNumber && <p>Send <strong>{payableNow}</strong> to bKash: <strong>{config.bkashNumber}</strong></p>}
+                {paymentMethod === 'NAGAD' && config?.nagadNumber && <p>Send <strong>{payableNow}</strong> to Nagad: <strong>{config.nagadNumber}</strong></p>}
+                {paymentMethod === 'ROCKET' && config?.rocketNumber && <p>Send <strong>{payableNow}</strong> to Rocket: <strong>{config.rocketNumber}</strong></p>}
+                {paymentMethod === 'BANK_TRANSFER' && config?.bankDetails && (
+                  <div className="space-y-1">
+                    <p>Transfer <strong>{payableNow}</strong> to:</p>
+                    <p className="whitespace-pre-line text-xs text-charcoal/80">{config.bankDetails}</p>
+                  </div>
+                )}
+                {paymentMethod === 'CARD' && config?.cardInstructions && (
+                  <div className="space-y-1">
+                    <p>Amount: <strong>{payableNow}</strong></p>
+                    <p className="whitespace-pre-line text-xs text-charcoal/80">{config.cardInstructions}</p>
+                  </div>
+                )}
                 <div>
-                  <Label htmlFor="bkashTrxId">bKash Transaction ID (TrxID)</Label>
-                  <Input id="bkashTrxId" placeholder="e.g. 9A7B6C5D4E" {...register('bkashTrxId')} />
+                  <Label htmlFor="paymentRef">{refLabel}</Label>
+                  <Input id="paymentRef" placeholder="Enter Transaction ID / Reference" {...register('paymentRef')} />
                 </div>
               </div>
             )}
             <p className="mt-2 text-xs text-charcoal/60">
-              {paymentMethod === 'BKASH'
-                ? (config?.bkashApiEnabled ? 'You will be redirected to bKash to complete payment.' : 'Enter your bKash Transaction ID after sending payment.')
-                : 'Pay in cash when your order arrives.'}
+              {paymentMethod === 'COD'
+                ? 'Pay in cash when your order arrives.'
+                : paymentMethod === 'BKASH' && config?.bkashApiEnabled
+                  ? 'You will be redirected to bKash to complete payment.'
+                  : 'Enter your Transaction ID or payment reference after sending payment.'}
             </p>
           </section>
         </div>
@@ -177,7 +220,7 @@ export default function Checkout() {
           {p && <OrderSummary preview={p} />}
           {!district && <p className="text-xs text-charcoal/60">Select your district to see delivery charge (৳80 inside Chittagong, ৳150 outside).</p>}
           {p && !p.ok && <p role="alert" className="text-sm text-red-700">Some items need attention. {buyId ? 'Choose a different size or quantity.' : <Link to="/cart" className="underline">Review your cart</Link>}</p>}
-          {p?.hasPreOrder && !bkashAvailable && <p role="alert" className="text-sm text-red-700">bKash is not configured yet in Store Settings.</p>}
+          {p?.hasPreOrder && !hasAdvanceMethod && <p role="alert" className="text-sm text-red-700">No advance payment method is configured yet in Store Settings.</p>}
           {place.isError && <p role="alert" className="text-sm text-red-700">{errorMessage(place.error)}</p>}
           <Button type="submit" size="lg" className="w-full" disabled={blocked || place.isPending}>
             {place.isPending
