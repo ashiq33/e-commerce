@@ -26,7 +26,7 @@ export default function Products() {
   const list = useQuery({ queryKey: ['admin', 'products', term, status, categoryId, page], queryFn: () => api<{ items: Row[]; pages: number; page: number; total: number }>('/admin/products', { query: { q: term, status, categoryId, page, limit: 20 } }), placeholderData: (p) => p });
   const refresh = () => { qc.invalidateQueries({ queryKey: ['admin', 'products'] }); qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] }); };
   const flags = useMutation({ mutationFn: (v: { id: string; body: Record<string, unknown> }) => api(`/admin/products/${v.id}/flags`, { method: 'PATCH', body: v.body }), onSuccess: () => { setMsg(''); refresh(); }, onError: (e) => setMsg(errorMessage(e)) });
-  const del = useMutation({ mutationFn: (id: string) => api<{ archived: boolean }>(`/admin/products/${id}`, { method: 'DELETE' }), onSuccess: (r) => { setMsg(r.archived ? 'This product has past orders, so it was archived instead of deleted.' : 'Product deleted.'); refresh(); }, onError: (e) => setMsg(errorMessage(e)) });
+  const del = useMutation({ mutationFn: (id: string) => api<{ archived: boolean }>(`/admin/products/${id}`, { method: 'DELETE' }), onSuccess: (r) => { setMsg(r.archived ? 'This product has past orders, so it was archived instead of deleted. Delete it from Archived to remove it permanently.' : 'Product deleted permanently.'); refresh(); }, onError: (e) => setMsg(errorMessage(e)) });
 
   return (
     <>
@@ -49,7 +49,17 @@ export default function Products() {
             <Td><input type="checkbox" aria-label={`Featured: ${p.name}`} checked={p.isFeatured} disabled={!can('products:write')} onChange={(e) => flags.mutate({ id: p.id, body: { isFeatured: e.target.checked } })} /></Td>
             <Td className="whitespace-nowrap text-right">
               {can('products:write') && <Button size="sm" variant="ghost" onClick={() => flags.mutate({ id: p.id, body: { status: p.status === 'ACTIVE' ? 'DRAFT' : 'ACTIVE' } })}>{p.status === 'ACTIVE' ? 'Unpublish' : 'Publish'}</Button>}
-              {can('products:delete') && <ConfirmButton label="Delete" message={`Delete “${p.name}”? Products with past orders are archived instead.`} onConfirm={() => del.mutate(p.id)} />}
+              {can('products:delete') && (
+                <ConfirmButton
+                  label={p.status === 'ARCHIVED' ? 'Delete permanently' : 'Delete'}
+                  message={
+                    p.status === 'ARCHIVED'
+                      ? `Permanently delete “${p.name}”? Past orders will keep their item details, but this product and its images will be removed forever.`
+                      : `Delete “${p.name}”? Products with past orders are archived instead.`
+                  }
+                  onConfirm={() => del.mutate(p.id)}
+                />
+              )}
             </Td>
           </tr>
         ))}
