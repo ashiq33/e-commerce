@@ -63,7 +63,10 @@ r.get('/banners', asyncHandler(async (req, res) => {
 }));
 
 r.get('/products', asyncHandler(async (req, res) => {
-  res.json(await listProducts(productListQuery.parse(req.query)));
+  const q = productListQuery.parse(req.query);
+  const key = `public:products:${JSON.stringify(q)}`;
+  const data = await cache.getOrSet(key, 30_000, () => listProducts(q));
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120').json(data);
 }));
 
 r.get('/products/best-sellers', asyncHandler(async (_req, res) => {
@@ -72,11 +75,12 @@ r.get('/products/best-sellers', asyncHandler(async (_req, res) => {
 }));
 
 r.get('/products/:slug', asyncHandler(async (req, res) => {
-  res.json({ product: await getProductBySlug(req.params.slug) });
+  res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120').json({ product: await getProductBySlug(req.params.slug) });
 }));
 
 r.get('/products/:slug/related', asyncHandler(async (req, res) => {
-  res.json({ items: await relatedProducts(req.params.slug) });
+  const items = await cache.getOrSet(`public:related:${req.params.slug}`, 60_000, () => relatedProducts(req.params.slug));
+  res.set('Cache-Control', PUBLIC_CACHE).json({ items });
 }));
 
 r.get('/reviews/featured', asyncHandler(async (_req, res) => {
