@@ -271,7 +271,7 @@ export async function updateProduct(id: string, input: ProductInput, userId?: st
 
   const removedPublicIds = await prisma.$transaction(async (tx) => {
     const product = await tx.product.update({ where: { id }, data: { ...baseData(input), slug, sku } });
-    const removed = await syncImages(tx, id, input.images);
+    const removed = await syncImages(tx, product.id, input.images);
     await syncVariants(tx, product, input.variants, userId);
     return removed;
   });
@@ -283,14 +283,18 @@ export async function updateProduct(id: string, input: ProductInput, userId?: st
 export async function deleteProduct(id: string, userId?: string) {
   const p = await prisma.product.findUnique({ where: { id }, include: { images: true } });
   if (!p) throw notFound('Product not found');
-  const ordered = await prisma.orderItem.count({ where: { productId: id } });
-  if (ordered > 0) {
-    await prisma.product.update({ where: { id }, data: { status: 'ARCHIVED' } });
-    await audit(userId, 'product.archive', 'Product', id, { reason: 'has orders' });
-    return { deleted: false, archived: true };
+
+  if (p.status !== 'ARCHIVED') {
+    const ordered = await prisma.orderItem.count({ where: { productId: id } });
+    if (ordered > 0) {
+      await prisma.product.update({ where: { id }, data: { status: 'ARCHIVED' } });
+      await audit(userId, 'product.archive', 'Product', id, { reason: 'has orders' });
+      return { deleted: false, archived: true };
+    }
   }
+
   await prisma.product.delete({ where: { id } });
   await destroyImages(p.images.map((i) => i.publicId));
-  await audit(userId, 'product.delete', 'Product', id, { name: p.name });
+  await audit(userId, 'product.delete', 'Product', id, { name: p.name, wasArchived: p.status === 'ARCHIVED' });
   return { deleted: true, archived: false };
 }
