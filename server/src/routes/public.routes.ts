@@ -137,9 +137,25 @@ r.post('/cart/validate', asyncHandler(async (req, res) => {
 r.get('/checkout/config', asyncHandler(async (_req, res) => {
   const s = await getSettings();
   const bkashNumber = s.bkashNumber || process.env.BKASH_NUMBER || null;
+  const nagadNumber = s.nagadNumber || process.env.NAGAD_NUMBER || null;
+  const rocketNumber = s.rocketNumber || process.env.ROCKET_NUMBER || null;
+  const bankDetails = s.bankDetails?.trim() || null;
+  const cardPaymentEnabled = Boolean(s.cardPaymentEnabled);
+  const cardInstructions = s.cardInstructions?.trim() || null;
   res.json({
-    paymentMethods: availablePaymentMethods({ hasBkashNumber: Boolean(bkashNumber) }),
+    paymentMethods: availablePaymentMethods({
+      hasBkashNumber: Boolean(bkashNumber),
+      hasNagadNumber: Boolean(nagadNumber),
+      hasRocketNumber: Boolean(rocketNumber),
+      hasCardEnabled: cardPaymentEnabled,
+      hasBankDetails: Boolean(bankDetails),
+    }),
     bkashNumber,
+    nagadNumber,
+    rocketNumber,
+    bankDetails,
+    cardPaymentEnabled,
+    cardInstructions,
     bkashApiEnabled: isBkashApiConfigured(),
     divisions: DIVISIONS,
     deliveryChargeDhaka: s.deliveryChargeDhaka,
@@ -147,7 +163,6 @@ r.get('/checkout/config', asyncHandler(async (_req, res) => {
     freeDeliveryThreshold: s.freeDeliveryThreshold,
   });
 }));
-
 r.post('/orders', orderLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { order, redirectUrl } = await createOrder(orderInputSchema.parse(req.body), req.user?.id);
   cache.invalidate('admin:dashboard');
