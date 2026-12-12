@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { OrderStatus, PaymentStatus } from '@prisma/client';
+import type { OrderStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '../config/prisma';
 import { isPaymentMethodAvailable } from '../config/payments';
@@ -52,7 +52,7 @@ export async function createOrder(input: OrderInput, userId?: string) {
   if (!createdOrder) throw new AppError(500, 'Could not generate an order number, please try again');
 
   let redirectUrl: string | null = null;
-  if (input.paymentMethod === 'BKASH' && isBkashApiConfigured() && !input.bkashTrxId) {
+  if (input.paymentMethod === 'BKASH' && isBkashApiConfigured() && !input.bkashTrxId && !input.paymentRef) {
     const payable = createdOrder.isPreOrder ? createdOrder.advanceAmount : createdOrder.total;
     const apiBase = (process.env.API_PUBLIC_URL || '').replace(/\/+$/, '');
     const callbackURL = apiBase ? `${apiBase}/api/payments/bkash/callback` : '';
@@ -76,12 +76,17 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
 
   const hasPreOrder = lines.some((l) => l.isPreOrder);
   if (hasPreOrder && input.paymentMethod === 'COD') {
-    throw new AppError(400, 'Pre-order items require 50% advance payment via bKash. Cash on Delivery is only available for in-stock products.', 'COD_NOT_ALLOWED');
+    throw new AppError(400, 'Pre-order items require 50% advance payment. Cash on Delivery is only available for in-stock products.', 'COD_NOT_ALLOWED');
   }
 
   const settings = await getSettings(tx);
   const hasBkashNumber = Boolean(settings.bkashNumber || process.env.BKASH_NUMBER);
-  if (!isPaymentMethodAvailable(input.paymentMethod, { hasBkashNumber })) {
+  const hasNagadNumber = Boolean(settings.nagadNumber || process.env.NAGAD_NUMBER);
+  const hasRocketNumber = Boolean(settings.rocketNumber || process.env.ROCKET_NUMBER);
+  const hasCardEnabled = Boolean(settings.cardPaymentEnabled);
+  const hasBankDetails = Boolean(settings.bankDetails?.trim());
+
+  if (!isPaymentMethodAvailable(input.paymentMethod, { hasBkashNumber, hasNagadNumber, hasRocketNumber, hasCardEnabled, hasBankDetails })) {
     throw new AppError(400, 'This payment method is not available right now', 'PAYMENT_UNAVAILABLE');
   }
 
@@ -104,6 +109,7 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
   const advanceAmount = hasPreOrder ? money(totals.total.dividedBy(2)) : D(0);
   const dueAmount = money(totals.total.minus(advanceAmount));
   const payableNow = hasPreOrder ? advanceAmount : totals.total;
+  const ref = input.paymentRef ?? input.bkashTrxId ?? null;
 
   if (coupon) {
     const n = await tx.$executeRaw`UPDATE "Coupon" SET "usedCount" = "usedCount" + 1 WHERE id = ${coupon.id} AND ("maxUses" IS NULL OR "usedCount" < "maxUses")`;
@@ -127,7 +133,8 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
       isPreOrder: hasPreOrder,
       advanceAmount,
       dueAmount,
-      bkashTrxId: input.bkashTrxId ?? null,
+      bkashTrxId: input.paymentMethod === 'BKASH' ? ref : null,
+      paymentRef: ref,
       subtotal: totals.subtotal,
       discount: totals.discount,
       deliveryCharge: totals.deliveryCharge,
@@ -151,7 +158,7 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
           };
         }),
       },
-      payments: { create: { method: input.paymentMethod, amount: payableNow, providerRef: input.bkashTrxId ?? null } },
+      payments: { create: { method: input.paymentMethod, amount: payableNow, providerRef: ref } },
       history: { create: { toStatus: 'PENDING', note: hasPreOrder ? 'Pre-order placed (50% advance)' : 'Order placed', userId: userId ?? null } },
     },
     include: { items: true },
@@ -275,7 +282,7 @@ export async function listCustomerOrders(userId: string) {
   return rows.map(publicOrderView);
 }
 
-type AdminOrderFilters = { q?: string; status?: OrderStatus; paymentMethod?: 'COD' | 'BKASH' | 'NAGAD' | 'ONLINE'; paymentStatus?: PaymentStatus; customerId?: string; from?: Date; to?: Date };
+type AdminOrderFilters = { q?: string; status?: OrderStatus; paymentMethod?: PaymentMethod; paymentStatus?: PaymentStatus; customerId?: string; from?: Date; to?: Date };
 
 function adminWhere(f: AdminOrderFilters): Prisma.OrderWhereInput {
   const to = f.to ? new Date(f.to.getTime() + 24 * 60 * 60 * 1000 - 1) : undefined;
@@ -346,6 +353,6 @@ export async function renderInvoiceHtml(orderId: string) {
 <tr><td></td><td></td><td class="r">Discount</td><td class="r">-${e(formatBDT(o.discount))}</td></tr>
 <tr><td></td><td></td><td class="r">Delivery</td><td class="r">${e(formatBDT(o.deliveryCharge))}</td></tr>
 <tr><td></td><td></td><td class="r"><strong>Total</strong></td><td class="r"><strong>${e(formatBDT(o.total))}</strong></td></tr>
-${o.isPreOrder ? `<tr><td></td><td></td><td class="r">50% Advance (bKash)</td><td class="r">${e(formatBDT(o.advanceAmount))}</td></tr><tr><td></td><td></td><td class="r">Due on Delivery (COD)</td><td class="r">${e(formatBDT(o.dueAmount))}</td></tr>` : ''}</table>
+${o.isPreOrder ? `<tr><td></td><td></td><td class="r">50% Advance (${e(o.paymentMethod)})</td><td class="r">${e(formatBDT(o.advanceAmount))}</td></tr><tr><td></td><td></td><td class="r">Due on Delivery (COD)</td><td class="r">${e(formatBDT(o.dueAmount))}</td></tr>` : ''}</table>
 <p class="muted">Thank you for shopping with ${e(s.storeName)}.</p></body></html>`;
 }
