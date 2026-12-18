@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Minus, Plus, Star, Truck } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Download, Maximize2, Minus, Plus, Star, Truck, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Img } from '@/components/Img';
@@ -15,6 +15,68 @@ import { formatBDT } from '@/lib/format';
 import { useSeo } from '@/lib/seo';
 import { cn } from '@/lib/utils';
 import type { CardProduct, ProductDetail as Product } from '@/types';
+
+const isSizeChartImage = (alt?: string | null) => /\bsize\b/i.test(alt ?? '');
+
+function OriginalLightbox({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      className="fixed inset-0 z-50 flex flex-col bg-black/90 p-3 sm:p-6"
+      onClick={onClose}
+    >
+      <div className="mb-3 flex items-center justify-between gap-3 text-white" onClick={(e) => e.stopPropagation()}>
+        <p className="truncate text-sm font-medium">{alt}</p>
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            download
+            className="inline-flex items-center gap-1.5 rounded bg-white/15 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/25"
+          >
+            <Download className="h-3.5 w-3.5" /> Save original
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full bg-white/15 p-1.5 text-white transition hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto" onClick={(e) => e.stopPropagation()}>
+        <img src={src} alt={alt} className="max-h-full max-w-full object-contain" />
+      </div>
+    </div>
+  );
+}
 
 function ProductGallery({
   images,
@@ -225,6 +287,7 @@ export default function ProductDetail() {
   const nav = useNavigate();
   const { add } = useCart();
   const { data: settings } = useSettings();
+  const sizeChartRef = useRef<HTMLDivElement | null>(null);
 
   const { data: product, isLoading, isError } = useQuery({
     queryKey: ['product', slug],
@@ -244,13 +307,15 @@ export default function ProductDetail() {
   const [added, setAdded] = useState(false);
   const [tab, setTab] = useState<'description' | 'specs' | 'delivery'>('description');
   const [viewed, setViewed] = useState(() => readViewed());
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {
     if (!product) return;
     setSize(null); setQty(1); setImgIdx(0); setAdded(false);
     const firstAvail = product.variants.find((v) => v.available)?.color?.id ?? product.colors[0]?.id ?? null;
     setColorId(firstAvail);
-    rememberViewed({ slug: product.slug, name: product.name, image: product.images[0]?.url ?? null });
+    const thumb = product.images.find((i) => !isSizeChartImage(i.alt))?.url ?? product.images[0]?.url ?? null;
+    rememberViewed({ slug: product.slug, name: product.name, image: thumb });
     setViewed(readViewed().filter((v) => v.slug !== product.slug));
   }, [product]);
 
@@ -269,13 +334,16 @@ export default function ProductDetail() {
     return product.variants.find((v) => (!hasSizes || v.sizeLabel === size) && (!hasColors || v.color?.id === colorId));
   }, [product, size, colorId, hasSizes, hasColors]);
 
-  const images = useMemo(() => {
-    if (!product) return [];
-    const forColor = product.images.filter((i) => i.colorId === colorId);
-    if (!forColor.length) return product.images;
-    const rest = product.images.filter((i) => i.colorId !== colorId);
-    return [...forColor, ...rest];
+  const { images, sizeCharts } = useMemo(() => {
+    if (!product) return { images: [], sizeCharts: [] };
+    const charts = product.images.filter((i) => isSizeChartImage(i.alt));
+    const regular = product.images.filter((i) => !isSizeChartImage(i.alt));
+    const pool = regular.length ? regular : product.images;
+    const forColor = pool.filter((i) => i.colorId === colorId);
+    const ordered = forColor.length ? [...forColor, ...pool.filter((i) => i.colorId !== colorId)] : pool;
+    return { images: ordered, sizeCharts: charts };
   }, [product, colorId]);
+
   useEffect(() => setImgIdx(0), [colorId]);
 
   const needsSize = hasSizes && !size;
@@ -285,7 +353,7 @@ export default function ProductDetail() {
   useSeo({
     title: product ? product.seoTitle || `${product.name} | ${settings?.storeName ?? 'Lavish Things'}` : 'Product',
     description: product ? product.seoDescription || product.shortDescription || product.description.slice(0, 155) : undefined,
-    image: product?.images[0]?.url,
+    image: images[0]?.url ?? product?.images[0]?.url,
     type: 'product',
     path: `/product/${slug}`,
     jsonLd: product && {
@@ -312,10 +380,15 @@ export default function ProductDetail() {
     setTimeout(() => setAdded(false), 2500);
   };
 
+  const openSizeGuide = () => {
+    setTab('description');
+    setTimeout(() => sizeChartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  };
+
   const stockText = !variant
     ? (needsSize ? 'Select a size' : 'Unavailable')
     : product.isPreOrder
-      ? 'Pre-order (50% advance required)'
+      ? 'Pre-order (50% advance on product price)'
       : variant.stock === 0
         ? 'Out of stock'
         : variant.stock <= 5
@@ -347,7 +420,7 @@ export default function ProductDetail() {
           </div>
           {product.isPreOrder && (
             <p className="mt-3 border border-gold/50 bg-beige/60 px-3 py-2 text-xs leading-relaxed text-charcoal">
-              Pre-order item: 50% advance payment is required at checkout; the remaining 50% is payable as Cash on Delivery.
+              Pre-order item: 50% advance payment on the product price is required at checkout; the remaining 50% plus delivery charge is payable as Cash on Delivery.
             </p>
           )}
           {product.shortDescription && <p className="mt-4 break-words text-sm text-charcoal/80">{product.shortDescription}</p>}
@@ -371,7 +444,14 @@ export default function ProductDetail() {
 
           {hasSizes && (
             <div className="mt-6">
-              <p className="mb-2 text-xs uppercase tracking-widest">Size{size && <>: <span className="font-semibold">{size}</span></>}</p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-xs uppercase tracking-widest">Size{size && <>: <span className="font-semibold">{size}</span></>}</p>
+                {sizeCharts.length > 0 && (
+                  <button type="button" onClick={openSizeGuide} className="text-xs font-medium text-gold-dark underline underline-offset-2 hover:text-charcoal">
+                    Size guide
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Size">
                 {sizes.map(({ label, variant: v }) => {
                   const ok = !!v?.available;
@@ -409,7 +489,45 @@ export default function ProductDetail() {
               ))}
             </div>
             <div className="mt-4 break-words text-sm leading-relaxed text-charcoal/80" role="tabpanel">
-              {tab === 'description' && <p className="whitespace-pre-line">{product.description || product.shortDescription || 'No description yet.'}</p>}
+              {tab === 'description' && (
+                <div className="space-y-5">
+                  <p className="whitespace-pre-line">{product.description || product.shortDescription || (sizeCharts.length ? '' : 'No description yet.')}</p>
+                  {sizeCharts.length > 0 && (
+                    <div ref={sizeChartRef} className="space-y-3 border-t border-charcoal/10 pt-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-widest text-charcoal">Size Details</p>
+                        <span className="text-xs text-charcoal/50">Tap image to view full size</span>
+                      </div>
+                      {sizeCharts.map((im) => (
+                        <div key={im.id} className="space-y-2 border border-charcoal/15 bg-white p-2">
+                          <button
+                            type="button"
+                            onClick={() => setLightbox({ src: im.url, alt: im.alt || 'Size Details' })}
+                            className="group relative block w-full overflow-hidden text-left"
+                            aria-label={`Open full-size ${im.alt || 'Size Details'}`}
+                          >
+                            <img src={im.url} alt={im.alt || 'Size Details'} className="h-auto w-full object-contain" />
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-charcoal/75 px-2 py-1 text-[11px] font-medium text-ivory opacity-90 backdrop-blur-sm transition group-hover:opacity-100">
+                              <Maximize2 className="h-3 w-3" /> Full view
+                            </span>
+                          </button>
+                          <div className="flex items-center justify-end px-1">
+                            <a
+                              href={im.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-charcoal/70 underline underline-offset-2 hover:text-charcoal"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Save original image
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {tab === 'specs' && (
                 <dl className="grid grid-cols-[100px_1fr] gap-y-2 sm:grid-cols-[120px_1fr]">
                   <dt className="text-charcoal/50">SKU</dt><dd>{product.sku}</dd>
@@ -425,7 +543,7 @@ export default function ProductDetail() {
                 <div className="space-y-2">
                   <p className="flex items-center gap-2"><Truck className="h-4 w-4 shrink-0" /> Delivery across Bangladesh from Chittagong.</p>
                   {settings && <p>Inside Chittagong {formatBDT(settings.deliveryChargeDhaka)} · Outside Chittagong {formatBDT(settings.deliveryChargeOutside)}{Number(settings.freeDeliveryThreshold) > 0 && <> · Free on orders over {formatBDT(settings.freeDeliveryThreshold)}</>}</p>}
-                  <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment and remaining 50% Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or online payment.'}</p>
+                  <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment on the product price; remaining 50% plus delivery charge is Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or online payment.'}</p>
                 </div>
               )}
             </div>
@@ -469,6 +587,8 @@ export default function ProductDetail() {
           </ul>
         </section>
       )}
+
+      {lightbox && <OriginalLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
     </div>
   );
 }
