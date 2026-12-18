@@ -1,14 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Search, TrendingUp, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useRecentSearches } from '@/hooks/useRecent';
+import { useTypewriter } from '@/hooks/useTypewriter';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { CardProduct } from '@/types';
 import { Img } from './Img';
 import { PriceTag } from './PriceTag';
+
+const DEFAULT_HINTS = [
+  'Search products, brands, SKU…',
+  'Search "Shirts"…',
+  'Search "Handbags"…',
+  'Search "Sneakers"…',
+  'Search "Evening Clutch"…',
+];
 
 export function SearchBox({ className, onDone }: { className?: string; onDone?: () => void }) {
   const [text, setText] = useState('');
@@ -18,6 +27,19 @@ export function SearchBox({ className, onDone }: { className?: string; onDone?: 
   const nav = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const { recent, addRecent, clearRecent } = useRecentSearches();
+
+  const { data: brands } = useQuery({
+    queryKey: ['brands'],
+    queryFn: () => api<{ brands: { id: string; name: string }[] }>('/brands').then((r) => r.brands),
+    staleTime: 10 * 60_000,
+  });
+
+  const searchHints = useMemo(() => {
+    const brandHints = (brands ?? []).slice(0, 8).map((b) => `Search "${b.name}"…`);
+    return brandHints.length ? ['Search products, brands, SKU…', ...brandHints, ...DEFAULT_HINTS.slice(1)] : DEFAULT_HINTS;
+  }, [brands]);
+
+  const placeholder = useTypewriter(searchHints, { active: !text });
 
   const suggest = useQuery({
     queryKey: ['suggest', q],
@@ -68,7 +90,7 @@ export function SearchBox({ className, onDone }: { className?: string; onDone?: 
         onChange={(e) => { setText(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKey}
-        placeholder="Search products, brands, SKU…"
+        placeholder={placeholder || 'Search products, brands, SKU…'}
         aria-label="Search products"
         aria-autocomplete="list"
         aria-expanded={showPanel}
