@@ -86,7 +86,8 @@ export async function validateCart(items: CartInputItem[], opts: { district?: st
     delivery: { dhaka: settings.deliveryChargeDhaka, outside: settings.deliveryChargeOutside, freeThreshold: settings.freeDeliveryThreshold },
   });
 
-  const advanceAmount = hasPreOrder ? money(totals.total.dividedBy(2)) : D(0);
+  const netProductTotal = totals.subtotal.minus(totals.discount);
+  const advanceAmount = hasPreOrder ? money((netProductTotal.isNegative() ? D(0) : netProductTotal).dividedBy(2)) : D(0);
   const dueAmount = money(totals.total.minus(advanceAmount));
 
   return {
