@@ -106,7 +106,8 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
     delivery: { dhaka: settings.deliveryChargeDhaka, outside: settings.deliveryChargeOutside, freeThreshold: settings.freeDeliveryThreshold },
   });
 
-  const advanceAmount = hasPreOrder ? money(totals.total.dividedBy(2)) : D(0);
+  const netProductTotal = totals.subtotal.minus(totals.discount);
+  const advanceAmount = hasPreOrder ? money((netProductTotal.isNegative() ? D(0) : netProductTotal).dividedBy(2)) : D(0);
   const dueAmount = money(totals.total.minus(advanceAmount));
   const payableNow = hasPreOrder ? advanceAmount : totals.total;
   const ref = input.paymentRef ?? input.bkashTrxId ?? null;
@@ -159,7 +160,7 @@ async function placeOrder(tx: Tx, input: OrderInput, userId?: string) {
         }),
       },
       payments: { create: { method: input.paymentMethod, amount: payableNow, providerRef: ref } },
-      history: { create: { toStatus: 'PENDING', note: hasPreOrder ? 'Pre-order placed (50% advance)' : 'Order placed', userId: userId ?? null } },
+      history: { create: { toStatus: 'PENDING', note: hasPreOrder ? 'Pre-order placed (50% advance on product price)' : 'Order placed', userId: userId ?? null } },
     },
     include: { items: true },
   });
