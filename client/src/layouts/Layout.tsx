@@ -1,7 +1,8 @@
-import { Menu, Search, ShoppingBag, User, X } from 'lucide-react';
+import { Menu, Search, ShoppingBag, User } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Analytics } from '@/components/Analytics';
+import { MobileMenu } from '@/components/MobileMenu';
 import { Newsletter } from '@/components/Newsletter';
 import { SearchBox } from '@/components/SearchBox';
 import { useAuth } from '@/context/AuthContext';
@@ -28,27 +29,13 @@ function Header() {
     setMobileSearch(false);
   }, [loc.pathname, loc.search]);
 
-  useEffect(() => {
-    if (!menu) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [menu]);
-
   const link = ({ isActive }: { isActive: boolean }) => cn('relative py-2 text-sm tracking-wide hover:text-gold-dark', isActive && 'text-gold-dark');
   const links = (
     <>
-      <NavLink to="/" end className={link} onClick={() => setMenu(false)}>Home</NavLink>
-      <NavLink to="/products" end className={link} onClick={() => setMenu(false)}>All Products</NavLink>
-      {nav?.categories.map((c) => <NavLink key={c.id} to={`/category/${c.slug}`} className={link} onClick={() => setMenu(false)}>{c.name}</NavLink>)}
-      {nav?.links.map((l) => <NavLink key={l.id} to={l.href} className={link} onClick={() => setMenu(false)}>{l.label}</NavLink>)}
+      <NavLink to="/" end className={link}>Home</NavLink>
+      <NavLink to="/products" end className={link}>All Products</NavLink>
+      {nav?.categories.map((c) => <NavLink key={c.id} to={`/category/${c.slug}`} className={link}>{c.name}</NavLink>)}
+      {nav?.links.map((l) => <NavLink key={l.id} to={l.href} className={link}>{l.label}</NavLink>)}
     </>
   );
 
@@ -72,25 +59,14 @@ function Header() {
         <nav className="container-x hidden items-center justify-center gap-7 pb-1 lg:flex" aria-label="Main">{links}</nav>
       </header>
 
-      {menu && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Mobile navigation">
-          <div className="fixed inset-0 bg-charcoal/50" onClick={() => setMenu(false)} />
-          <div className="fixed left-0 top-0 flex h-[100dvh] w-72 max-w-[85vw] flex-col gap-1 overflow-y-auto bg-ivory p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <span className="font-display text-lg font-semibold uppercase tracking-brand">Menu</span>
-              <button type="button" className="p-1" aria-label="Close menu" onClick={() => setMenu(false)}><X className="h-6 w-6" /></button>
-            </div>
-            <div className="flex flex-col gap-1 text-base [&_a]:py-2">{links}</div>
-            <hr className="my-3 border-charcoal/10" />
-            <NavLink to={user ? '/account' : '/login'} className={link} onClick={() => setMenu(false)}>{user ? 'My Account' : 'Sign in'}</NavLink>
-            {user && user.role !== 'CUSTOMER' && (
-              <NavLink to="/admin" className={link} onClick={() => setMenu(false)}>Admin Dashboard</NavLink>
-            )}
-            <NavLink to="/cart" className={link} onClick={() => setMenu(false)}>Cart ({count})</NavLink>
-            <NavLink to="/track-order" className={link} onClick={() => setMenu(false)}>Track order</NavLink>
-          </div>
-        </div>
-      )}
+      <MobileMenu
+        open={menu}
+        onClose={() => setMenu(false)}
+        categories={nav?.categories ?? []}
+        extraLinks={nav?.links ?? []}
+        cartCount={count}
+        user={user}
+      />
     </>
   );
 }
@@ -151,7 +127,7 @@ export default function Layout() {
   }, [s?.faviconUrl]);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col overflow-x-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-gold focus:p-2">Skip to content</a>
       {s?.announcementActive && s.announcementText && <div className="bg-charcoal px-4 py-2 text-center text-xs tracking-wide text-ivory">{s.announcementText}</div>}
       <Header />
