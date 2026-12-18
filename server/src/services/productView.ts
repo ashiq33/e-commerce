@@ -1,9 +1,11 @@
 import { Prisma } from '@prisma/client';
 
+const isSizeChart = (alt?: string | null) => /\bsize\b/i.test(alt ?? '');
+
 export const cardInclude = {
   brand: { select: { name: true, slug: true } },
   category: { select: { name: true, slug: true } },
-  images: { orderBy: { sortOrder: 'asc' as const }, take: 2, select: { url: true } },
+  images: { orderBy: { sortOrder: 'asc' as const }, select: { url: true, alt: true } },
   variants: {
     where: { isActive: true },
     orderBy: { sortOrder: 'asc' as const },
@@ -38,6 +40,8 @@ export function toCard(p: CardProduct) {
   for (const v of p.variants) if (v.sizeLabel) sizes.set(v.sizeLabel, (sizes.get(v.sizeLabel) ?? false) || qty(v) > 0);
   const prices = p.variants.map((v) => v.price ?? p.currentPrice);
   const price = prices.length ? Prisma.Decimal.min(...prices) : p.currentPrice;
+  const photos = p.images.filter((i) => !isSizeChart(i.alt));
+  const mainPhotos = photos.length ? photos : p.images;
   return {
     id: p.id,
     name: p.name,
@@ -49,8 +53,8 @@ export function toCard(p: CardProduct) {
     regularPrice: p.regularPrice,
     onSale: p.salePrice !== null,
     discountPercent: discountPercent(p.regularPrice, price),
-    image: p.images[0]?.url ?? null,
-    secondImage: p.images[1]?.url ?? null,
+    image: mainPhotos[0]?.url ?? null,
+    secondImage: mainPhotos[1]?.url ?? null,
     isNew: p.isNewArrival,
     isFeatured: p.isFeatured,
     isPreOrder: p.isPreOrder,
