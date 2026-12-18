@@ -74,14 +74,16 @@ function ProductGallery({
 
   if (count === 0) {
     return (
-      <div className="aspect-[3/4] w-full overflow-hidden bg-beige">
-        <Img src={null} alt={alt} />
+      <div className="min-w-0 w-full max-w-full">
+        <div className="aspect-[3/4] w-full overflow-hidden bg-beige">
+          <Img src={null} alt={alt} />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="select-none">
+    <div className="min-w-0 w-full max-w-full select-none">
       <div
         role="region"
         aria-label="Product images"
@@ -94,7 +96,7 @@ function ProductGallery({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        className="group relative aspect-[3/4] w-full touch-pan-y overflow-hidden bg-beige outline-none focus-visible:ring-2 focus-visible:ring-gold"
+        className="group relative aspect-[3/4] w-full max-w-full touch-pan-y overflow-hidden bg-beige outline-none focus-visible:ring-2 focus-visible:ring-gold"
       >
         <div
           className={cn(
@@ -111,7 +113,7 @@ function ProductGallery({
               <div
                 key={im.id}
                 className={cn(
-                  'relative h-full w-full shrink-0 overflow-hidden',
+                  'relative h-full w-full min-w-full shrink-0 overflow-hidden',
                   isActive && zoom ? 'cursor-zoom-out' : 'cursor-zoom-in',
                 )}
                 onClick={() => {
@@ -153,7 +155,7 @@ function ProductGallery({
                 prev();
               }}
               aria-label="Previous image"
-              className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95"
+              className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:left-3 sm:h-10 sm:w-10"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -164,16 +166,16 @@ function ProductGallery({
                 next();
               }}
               aria-label="Next image"
-              className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95"
+              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:right-3 sm:h-10 sm:w-10"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
 
-            <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-charcoal/70 px-2.5 py-1 text-xs font-medium text-ivory backdrop-blur-sm">
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-charcoal/75 px-2.5 py-0.5 text-[11px] font-medium text-ivory backdrop-blur-sm sm:bottom-3 sm:right-3 sm:py-1 sm:text-xs">
               {index + 1} / {count}
             </span>
 
-            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-charcoal/35 px-2.5 py-1.5 backdrop-blur-sm sm:hidden">
+            <div className="absolute bottom-2.5 left-1/2 flex max-w-[60%] -translate-x-1/2 items-center gap-1.5 overflow-hidden rounded-full bg-charcoal/40 px-2.5 py-1.5 backdrop-blur-sm sm:hidden">
               {images.map((im, i) => (
                 <button
                   key={im.id}
@@ -184,7 +186,7 @@ function ProductGallery({
                   }}
                   aria-label={`Go to image ${i + 1}`}
                   className={cn(
-                    'h-1.5 rounded-full transition-all',
+                    'h-1.5 shrink-0 rounded-full transition-all',
                     i === index ? 'w-4 bg-white' : 'w-1.5 bg-white/60',
                   )}
                 />
@@ -195,16 +197,16 @@ function ProductGallery({
       </div>
 
       {count > 1 && (
-        <ul className="mt-3 flex gap-2 overflow-x-auto pb-1">
+        <ul className="mt-3 flex w-full max-w-full gap-2 overflow-x-auto pb-1">
           {images.map((im, i) => (
-            <li key={im.id}>
+            <li key={im.id} className="shrink-0">
               <button
                 type="button"
                 onClick={() => onChange(i)}
                 aria-label={`Show image ${i + 1}`}
                 aria-current={i === index ? 'true' : undefined}
                 className={cn(
-                  'h-20 w-16 shrink-0 overflow-hidden border-2 transition',
+                  'block h-16 w-14 overflow-hidden border-2 transition sm:h-20 sm:w-16',
                   i === index ? 'border-gold opacity-100' : 'border-transparent opacity-70 hover:opacity-100',
                 )}
               >
@@ -299,7 +301,7 @@ export default function ProductDetail() {
     },
   });
 
-  if (isLoading) return <div className="container-x grid gap-10 py-10 md:grid-cols-2"><Skeleton className="aspect-[3/4]" /><div className="space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-6 w-1/4" /><Skeleton className="h-40" /></div></div>;
+  if (isLoading) return <div className="container-x grid gap-8 overflow-x-hidden py-8 md:grid-cols-2 md:gap-10"><Skeleton className="aspect-[3/4] w-full" /><div className="min-w-0 space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-6 w-1/4" /><Skeleton className="h-40" /></div></div>;
   if (isError || !product) return <div className="container-x py-24 text-center"><h1 className="text-3xl">Product not found</h1><Link to="/products" className="mt-4 inline-block underline">Browse all products</Link></div>;
 
   const addToCart = (go: 'stay' | 'buy') => {
@@ -321,34 +323,34 @@ export default function ProductDetail() {
           : 'In stock';
 
   return (
-    <div className="container-x py-8">
-      <nav className="mb-6 text-xs text-charcoal/60" aria-label="Breadcrumb">
+    <div className="container-x overflow-x-hidden py-6 sm:py-8">
+      <nav className="mb-4 truncate text-xs text-charcoal/60 sm:mb-6" aria-label="Breadcrumb">
         <Link to="/" className="hover:underline">Home</Link> / {product.category.parent && <><Link to={`/category/${product.category.parent.slug}`} className="hover:underline">{product.category.parent.name}</Link> / </>}
         <Link to={`/category/${product.category.slug}`} className="hover:underline">{product.category.name}</Link>
       </nav>
 
-      <div className="grid gap-10 md:grid-cols-2">
+      <div className="grid min-w-0 gap-6 md:grid-cols-2 md:gap-10">
         <ProductGallery images={images} alt={product.name} index={imgIdx} onChange={setImgIdx} />
 
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             {product.brand && <p className="text-xs uppercase tracking-widest text-charcoal/50">{product.brand.name}</p>}
             {product.isPreOrder && <Badge className="bg-charcoal text-gold">Pre-Order</Badge>}
           </div>
-          <h1 className="mt-1 text-4xl font-semibold">{product.name}</h1>
+          <h1 className="mt-1 break-words text-2xl font-semibold leading-tight sm:text-3xl md:text-4xl">{product.name}</h1>
           <p className="mt-1 text-xs text-charcoal/50">SKU: {variant?.sku ?? product.sku}</p>
           {reviews.data && reviews.data.count > 0 && <p className="mt-2 flex items-center gap-1 text-sm"><Star className="h-4 w-4 fill-gold text-gold" /> {reviews.data.average} <span className="text-charcoal/50">({reviews.data.count})</span></p>}
 
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <PriceTag price={price} regularPrice={undefined} large />
             {product.discountPercent > 0 && <><span className="text-charcoal/50 line-through">{formatBDT(product.regularPrice)}</span><Badge className="bg-gold text-charcoal">Save {product.discountPercent}%</Badge></>}
           </div>
           {product.isPreOrder && (
-            <p className="mt-3 border border-gold/50 bg-beige/60 px-3 py-2 text-xs text-charcoal">
+            <p className="mt-3 border border-gold/50 bg-beige/60 px-3 py-2 text-xs leading-relaxed text-charcoal">
               Pre-order item: 50% advance payment is required at checkout; the remaining 50% is payable as Cash on Delivery.
             </p>
           )}
-          {product.shortDescription && <p className="mt-4 text-sm text-charcoal/80">{product.shortDescription}</p>}
+          {product.shortDescription && <p className="mt-4 break-words text-sm text-charcoal/80">{product.shortDescription}</p>}
 
           {hasColors && (
             <div className="mt-6">
@@ -384,7 +386,7 @@ export default function ProductDetail() {
             </div>
           )}
 
-          <p className={cn('mt-4 text-sm', product.isPreOrder ? 'text-gold-dark font-medium' : variant?.stock === 0 || !variant ? 'text-charcoal/60' : variant.stock <= 5 ? 'text-orange-700' : 'text-green-700')} aria-live="polite">{stockText}</p>
+          <p className={cn('mt-4 text-sm', product.isPreOrder ? 'font-medium text-gold-dark' : variant?.stock === 0 || !variant ? 'text-charcoal/60' : variant.stock <= 5 ? 'text-orange-700' : 'text-green-700')} aria-live="polite">{stockText}</p>
 
           <div className="mt-4 flex items-center gap-4">
             <div className="flex items-center border border-charcoal/30">
@@ -395,21 +397,21 @@ export default function ProductDetail() {
           </div>
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" className="flex-1" disabled={!variant?.available} onClick={() => addToCart('stay')}>{added ? <><Check className="h-4 w-4" /> Added to cart</> : needsSize ? 'Select a size' : product.isPreOrder ? 'Pre-order now' : 'Add to cart'}</Button>
-            <Button size="lg" variant="gold" className="flex-1" disabled={!variant?.available} onClick={() => addToCart('buy')}>Buy now</Button>
+            <Button size="lg" className="w-full sm:flex-1" disabled={!variant?.available} onClick={() => addToCart('stay')}>{added ? <><Check className="h-4 w-4" /> Added to cart</> : needsSize ? 'Select a size' : product.isPreOrder ? 'Pre-order now' : 'Add to cart'}</Button>
+            <Button size="lg" variant="gold" className="w-full sm:flex-1" disabled={!variant?.available} onClick={() => addToCart('buy')}>Buy now</Button>
           </div>
           {added && <p className="mt-3 text-sm"><Link to="/cart" className="underline">View cart</Link></p>}
 
           <div className="mt-8 border-t border-charcoal/10 pt-4">
-            <div className="flex gap-6 text-sm" role="tablist">
+            <div className="flex gap-5 overflow-x-auto text-sm sm:gap-6" role="tablist">
               {(['description', 'specs', 'delivery'] as const).map((t) => (
-                <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('border-b-2 pb-2 capitalize', tab === t ? 'border-gold' : 'border-transparent text-charcoal/60')}>{t === 'specs' ? 'Specifications' : t === 'delivery' ? 'Delivery' : 'Description'}</button>
+                <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn('shrink-0 border-b-2 pb-2 capitalize', tab === t ? 'border-gold' : 'border-transparent text-charcoal/60')}>{t === 'specs' ? 'Specifications' : t === 'delivery' ? 'Delivery' : 'Description'}</button>
               ))}
             </div>
-            <div className="mt-4 text-sm leading-relaxed text-charcoal/80" role="tabpanel">
+            <div className="mt-4 break-words text-sm leading-relaxed text-charcoal/80" role="tabpanel">
               {tab === 'description' && <p className="whitespace-pre-line">{product.description || product.shortDescription || 'No description yet.'}</p>}
               {tab === 'specs' && (
-                <dl className="grid grid-cols-[120px_1fr] gap-y-2">
+                <dl className="grid grid-cols-[100px_1fr] gap-y-2 sm:grid-cols-[120px_1fr]">
                   <dt className="text-charcoal/50">SKU</dt><dd>{product.sku}</dd>
                   {product.brand && <><dt className="text-charcoal/50">Brand</dt><dd>{product.brand.name}</dd></>}
                   <dt className="text-charcoal/50">Category</dt><dd>{product.category.name}</dd>
@@ -421,7 +423,7 @@ export default function ProductDetail() {
               )}
               {tab === 'delivery' && (
                 <div className="space-y-2">
-                  <p className="flex items-center gap-2"><Truck className="h-4 w-4" /> Delivery across Bangladesh from Chittagong.</p>
+                  <p className="flex items-center gap-2"><Truck className="h-4 w-4 shrink-0" /> Delivery across Bangladesh from Chittagong.</p>
                   {settings && <p>Inside Chittagong {formatBDT(settings.deliveryChargeDhaka)} · Outside Chittagong {formatBDT(settings.deliveryChargeOutside)}{Number(settings.freeDeliveryThreshold) > 0 && <> · Free on orders over {formatBDT(settings.freeDeliveryThreshold)}</>}</p>}
                   <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment and remaining 50% Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or online payment.'}</p>
                 </div>
@@ -432,14 +434,14 @@ export default function ProductDetail() {
       </div>
 
       {reviews.data && reviews.data.reviews.length > 0 && (
-        <section className="mt-16">
-          <h2 className="mb-6 text-3xl">Customer reviews</h2>
+        <section className="mt-14 sm:mt-16">
+          <h2 className="mb-6 text-2xl sm:text-3xl">Customer reviews</h2>
           <div className="grid gap-4 md:grid-cols-2">
             {reviews.data.reviews.map((r) => (
               <div key={r.id} className="bg-white p-5">
                 <p className="flex gap-0.5 text-gold">{Array.from({ length: r.rating }).map((_, i) => <Star key={i} className="h-4 w-4 fill-current" />)}</p>
                 {r.title && <p className="mt-2 font-medium">{r.title}</p>}
-                <p className="mt-1 text-sm">{r.body}</p>
+                <p className="mt-1 break-words text-sm">{r.body}</p>
                 <p className="mt-2 text-xs text-charcoal/50">{r.author}</p>
               </div>
             ))}
@@ -448,17 +450,17 @@ export default function ProductDetail() {
       )}
 
       {(related.data?.length ?? 0) > 0 && (
-        <section className="mt-16">
-          <h2 className="mb-6 text-3xl">You may also like</h2>
+        <section className="mt-14 sm:mt-16">
+          <h2 className="mb-6 text-2xl sm:text-3xl">You may also like</h2>
           <ProductGrid items={related.data!.slice(0, 4)} />
-          {related.data!.length > 4 && <><h3 className="mb-4 mt-12 text-2xl">Similar products</h3><ProductGrid items={related.data!.slice(4, 8)} /></>}
+          {related.data!.length > 4 && <><h3 className="mb-4 mt-10 text-xl sm:mt-12 sm:text-2xl">Similar products</h3><ProductGrid items={related.data!.slice(4, 8)} /></>}
         </section>
       )}
 
       {viewed.length > 0 && (
-        <section className="mt-16">
-          <h2 className="mb-4 text-2xl">Recently viewed</h2>
-          <ul className="flex gap-4 overflow-x-auto pb-2">
+        <section className="mt-14 sm:mt-16">
+          <h2 className="mb-4 text-xl sm:text-2xl">Recently viewed</h2>
+          <ul className="flex w-full max-w-full gap-4 overflow-x-auto pb-2">
             {viewed.slice(0, 8).map((v) => (
               <li key={v.slug} className="w-32 shrink-0">
                 <Link to={`/product/${v.slug}`}><div className="aspect-[3/4] overflow-hidden bg-beige"><Img src={v.image} alt={v.name} width={200} /></div><p className="mt-1 line-clamp-2 text-xs">{v.name}</p></Link>
