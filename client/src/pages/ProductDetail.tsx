@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Check, Minus, Plus, Star, Truck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Minus, Plus, Star, Truck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Img } from '@/components/Img';
 import { PriceTag } from '@/components/PriceTag';
@@ -16,22 +16,204 @@ import { useSeo } from '@/lib/seo';
 import { cn } from '@/lib/utils';
 import type { CardProduct, ProductDetail as Product } from '@/types';
 
-function Zoomable({ src, alt }: { src: string | null; alt: string }) {
+function ProductGallery({
+  images,
+  alt,
+  index,
+  onChange,
+}: {
+  images: { id: string; url: string; alt: string | null }[];
+  alt: string;
+  index: number;
+  onChange: (next: number) => void;
+}) {
   const [zoom, setZoom] = useState(false);
   const [origin, setOrigin] = useState('50% 50%');
-  if (!src) return <div className="aspect-[3/4] w-full"><Img src={null} alt={alt} /></div>;
+  const [dragOffset, setDragOffset] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const touchMoved = useRef(false);
+  const count = images.length;
+
+  useEffect(() => {
+    setZoom(false);
+    setDragOffset(0);
+  }, [index, count]);
+
+  const prev = () => {
+    if (count <= 1) return;
+    onChange((index - 1 + count) % count);
+  };
+
+  const next = () => {
+    if (count <= 1) return;
+    onChange((index + 1) % count);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (count <= 1) return;
+    touchStartX.current = e.touches[0].clientX;
+    touchMoved.current = false;
+    setZoom(false);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartX.current === null || count <= 1) return;
+    const dx = e.touches[0].clientX - touchStartX.current;
+    if (Math.abs(dx) > 8) touchMoved.current = true;
+    setDragOffset(dx);
+  };
+
+  const handleTouchEnd = () => {
+    if (touchStartX.current === null) return;
+    const threshold = 45;
+    if (dragOffset < -threshold) next();
+    else if (dragOffset > threshold) prev();
+    touchStartX.current = null;
+    setDragOffset(0);
+  };
+
+  if (count === 0) {
+    return (
+      <div className="aspect-[3/4] w-full overflow-hidden bg-beige">
+        <Img src={null} alt={alt} />
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={cn('relative aspect-[3/4] w-full overflow-hidden bg-beige', zoom ? 'cursor-zoom-out' : 'cursor-zoom-in')}
-      onClick={() => setZoom((z) => !z)}
-      onMouseLeave={() => setZoom(false)}
-      onMouseEnter={() => window.matchMedia('(hover: hover)').matches && setZoom(true)}
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        setOrigin(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`);
-      }}
-    >
-      <img src={cloudinaryUrl(src, 1000)} alt={alt} className="h-full w-full object-cover transition-transform duration-200" style={{ transform: zoom ? 'scale(2.2)' : 'scale(1)', transformOrigin: origin }} />
+    <div className="select-none">
+      <div
+        role="region"
+        aria-label="Product images"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') prev();
+          if (e.key === 'ArrowRight') next();
+        }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        className="group relative aspect-[3/4] w-full touch-pan-y overflow-hidden bg-beige outline-none focus-visible:ring-2 focus-visible:ring-gold"
+      >
+        <div
+          className={cn(
+            'flex h-full w-full',
+            dragOffset === 0 ? 'transition-transform duration-300 ease-out' : '',
+          )}
+          style={{
+            transform: `translateX(calc(-${index * 100}% + ${dragOffset}px))`,
+          }}
+        >
+          {images.map((im, i) => {
+            const isActive = i === index;
+            return (
+              <div
+                key={im.id}
+                className={cn(
+                  'relative h-full w-full shrink-0 overflow-hidden',
+                  isActive && zoom ? 'cursor-zoom-out' : 'cursor-zoom-in',
+                )}
+                onClick={() => {
+                  if (touchMoved.current) return;
+                  if (isActive) setZoom((z) => !z);
+                }}
+                onMouseLeave={() => isActive && setZoom(false)}
+                onMouseEnter={() => {
+                  if (isActive && window.matchMedia('(hover: hover)').matches) setZoom(true);
+                }}
+                onMouseMove={(e) => {
+                  if (!isActive) return;
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setOrigin(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`);
+                }}
+              >
+                <img
+                  src={cloudinaryUrl(im.url, 1000)}
+                  alt={im.alt || `${alt} ${i + 1}`}
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  draggable={false}
+                  className="h-full w-full object-cover transition-transform duration-200"
+                  style={{
+                    transform: isActive && zoom ? 'scale(2.1)' : 'scale(1)',
+                    transformOrigin: origin,
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        {count > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                prev();
+              }}
+              aria-label="Previous image"
+              className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                next();
+              }}
+              aria-label="Next image"
+              className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+
+            <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-charcoal/70 px-2.5 py-1 text-xs font-medium text-ivory backdrop-blur-sm">
+              {index + 1} / {count}
+            </span>
+
+            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-charcoal/35 px-2.5 py-1.5 backdrop-blur-sm sm:hidden">
+              {images.map((im, i) => (
+                <button
+                  key={im.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChange(i);
+                  }}
+                  aria-label={`Go to image ${i + 1}`}
+                  className={cn(
+                    'h-1.5 rounded-full transition-all',
+                    i === index ? 'w-4 bg-white' : 'w-1.5 bg-white/60',
+                  )}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {count > 1 && (
+        <ul className="mt-3 flex gap-2 overflow-x-auto pb-1">
+          {images.map((im, i) => (
+            <li key={im.id}>
+              <button
+                type="button"
+                onClick={() => onChange(i)}
+                aria-label={`Show image ${i + 1}`}
+                aria-current={i === index ? 'true' : undefined}
+                className={cn(
+                  'h-20 w-16 shrink-0 overflow-hidden border-2 transition',
+                  i === index ? 'border-gold opacity-100' : 'border-transparent opacity-70 hover:opacity-100',
+                )}
+              >
+                <Img src={im.url} alt="" width={120} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -88,7 +270,9 @@ export default function ProductDetail() {
   const images = useMemo(() => {
     if (!product) return [];
     const forColor = product.images.filter((i) => i.colorId === colorId);
-    return forColor.length ? forColor : product.images;
+    if (!forColor.length) return product.images;
+    const rest = product.images.filter((i) => i.colorId !== colorId);
+    return [...forColor, ...rest];
   }, [product, colorId]);
   useEffect(() => setImgIdx(0), [colorId]);
 
@@ -129,7 +313,7 @@ export default function ProductDetail() {
   const stockText = !variant
     ? (needsSize ? 'Select a size' : 'Unavailable')
     : product.isPreOrder
-      ? 'Pre-order (50% advance via bKash)'
+      ? 'Pre-order (50% advance required)'
       : variant.stock === 0
         ? 'Out of stock'
         : variant.stock <= 5
@@ -144,18 +328,7 @@ export default function ProductDetail() {
       </nav>
 
       <div className="grid gap-10 md:grid-cols-2">
-        <div>
-          <Zoomable src={images[imgIdx]?.url ?? null} alt={images[imgIdx]?.alt || product.name} />
-          {images.length > 1 && (
-            <ul className="mt-3 flex gap-2 overflow-x-auto">
-              {images.map((im, i) => (
-                <li key={im.id}>
-                  <button onClick={() => setImgIdx(i)} aria-label={`Show image ${i + 1}`} className={cn('h-20 w-16 shrink-0 overflow-hidden border-2', i === imgIdx ? 'border-gold' : 'border-transparent')}><Img src={im.url} alt="" width={120} /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ProductGallery images={images} alt={product.name} index={imgIdx} onChange={setImgIdx} />
 
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -167,12 +340,12 @@ export default function ProductDetail() {
           {reviews.data && reviews.data.count > 0 && <p className="mt-2 flex items-center gap-1 text-sm"><Star className="h-4 w-4 fill-gold text-gold" /> {reviews.data.average} <span className="text-charcoal/50">({reviews.data.count})</span></p>}
 
           <div className="mt-4 flex items-center gap-3">
-            <PriceTag price={price} regularPrice={variant ? undefined : product.regularPrice} large />
+            <PriceTag price={price} regularPrice={undefined} large />
             {product.discountPercent > 0 && <><span className="text-charcoal/50 line-through">{formatBDT(product.regularPrice)}</span><Badge className="bg-gold text-charcoal">Save {product.discountPercent}%</Badge></>}
           </div>
           {product.isPreOrder && (
             <p className="mt-3 border border-gold/50 bg-beige/60 px-3 py-2 text-xs text-charcoal">
-              Pre-order item: 50% advance payment via bKash is required at checkout; the remaining 50% is payable as Cash on Delivery.
+              Pre-order item: 50% advance payment is required at checkout; the remaining 50% is payable as Cash on Delivery.
             </p>
           )}
           {product.shortDescription && <p className="mt-4 text-sm text-charcoal/80">{product.shortDescription}</p>}
@@ -250,7 +423,7 @@ export default function ProductDetail() {
                 <div className="space-y-2">
                   <p className="flex items-center gap-2"><Truck className="h-4 w-4" /> Delivery across Bangladesh from Chittagong.</p>
                   {settings && <p>Inside Chittagong {formatBDT(settings.deliveryChargeDhaka)} · Outside Chittagong {formatBDT(settings.deliveryChargeOutside)}{Number(settings.freeDeliveryThreshold) > 0 && <> · Free on orders over {formatBDT(settings.freeDeliveryThreshold)}</>}</p>}
-                  <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment via bKash and remaining 50% Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or bKash.'}</p>
+                  <p>{product.isPreOrder ? 'Pre-order items require 50% advance payment and remaining 50% Cash on Delivery.' : 'In-stock items can be paid via Cash on Delivery or online payment.'}</p>
                 </div>
               )}
             </div>
