@@ -116,7 +116,7 @@ export default function ProductEditor() {
             <div className="flex flex-wrap items-end gap-5 pb-2 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={f.isFeatured} onChange={(e) => set('isFeatured', e.target.checked)} /> Featured</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={f.isNewArrival} onChange={(e) => set('isNewArrival', e.target.checked)} /> New arrival</label>
-              <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={f.isPreOrder} onChange={(e) => set('isPreOrder', e.target.checked)} /> Pre-order (50% bKash advance)</label>
+              <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={f.isPreOrder} onChange={(e) => set('isPreOrder', e.target.checked)} /> Pre-order (50% advance)</label>
             </div>
           </div>
         </Card>
@@ -126,7 +126,7 @@ export default function ProductEditor() {
           <p className="mb-4 text-xs text-charcoal/60">Each row is one variant with its own stock. Type any size value (S, 41, Medium, One Size…) or generate rows from a preset. A product with no sizes or colors needs just one row with the stock.</p>
           <div className="mb-4 grid gap-3 border border-dashed border-charcoal/20 p-3 sm:grid-cols-[200px_1fr_auto]">
             <div><Label htmlFor="preset">Size preset</Label><Select id="preset" value={preset} onChange={(e) => setPreset(e.target.value)}><option value="">Choose…</option>{lk?.sizeSystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>
-                        <div><Label>Colors (optional)</Label><div className="flex flex-wrap gap-3 text-sm">{colorOpts.map((c) => <label key={c.id} className="flex items-center gap-1"><input type="checkbox" checked={genColors.includes(c.id)} onChange={(e) => setGenColors((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} /><span className="inline-block h-3 w-3 border" style={{ background: c.hex }} /> {c.name}</label>)}{colorOpts.length === 0 && <span className="text-xs text-charcoal/50">Add colors under Categories & sizes.</span>}</div></div>
+            <div><Label>Colors (optional)</Label><div className="flex flex-wrap gap-3 text-sm">{colorOpts.map((c) => <label key={c.id} className="flex items-center gap-1"><input type="checkbox" checked={genColors.includes(c.id)} onChange={(e) => setGenColors((p) => (e.target.checked ? [...p, c.id] : p.filter((x) => x !== c.id)))} /><span className="inline-block h-3 w-3 border" style={{ background: c.hex }} /> {c.name}</label>)}{colorOpts.length === 0 && <span className="text-xs text-charcoal/50">Add colors under Categories & sizes.</span>}</div></div>
             <div className="flex items-end"><Button variant="outline" disabled={!preset} onClick={generate}>Generate rows</Button></div>
           </div>
           <div className="overflow-x-auto">
@@ -153,12 +153,20 @@ export default function ProductEditor() {
         <Card>
           <h2 className="mb-4 font-sans text-base font-semibold">Images</h2>
           <ImageUploader onUploaded={(u) => setImages((p) => [...p, ...u.map((x) => ({ key: uid(), url: x.url, publicId: x.publicId, alt: '', colorId: '', isNew: true }))])} />
-          <p className="mt-2 text-xs text-charcoal/60">The first image is the main photo. Assign an image to a color so it shows when that color is selected.</p>
+          <p className="mt-2 text-xs text-charcoal/60">The first image is the main photo. Assign an image to a color so it shows when that color is selected. Tick <strong>Size chart</strong> to show an image under Description instead of the main slider.</p>
           <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {images.map((im, i) => (
-              <li key={im.key} className="space-y-1 border border-charcoal/10 p-2">
+              <li key={im.key} className="space-y-1.5 border border-charcoal/10 p-2">
                 <div className="aspect-[3/4] overflow-hidden bg-beige"><Img src={im.url} alt={im.alt} width={240} /></div>
                 <Select aria-label="Image color" className="h-8 text-xs" value={im.colorId} onChange={(e) => setImages((p) => p.map((x) => (x.key === im.key ? { ...x, colorId: e.target.value } : x)))}><option value="">All colors</option>{colorOpts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-charcoal/80">
+                  <input
+                    type="checkbox"
+                    checked={/\bsize\b/i.test(im.alt)}
+                    onChange={(e) => setImages((p) => p.map((x) => (x.key === im.key ? { ...x, alt: e.target.checked ? 'Size chart' : '' } : x)))}
+                  />
+                  <span>Size chart</span>
+                </label>
                 <div className="flex justify-between"><span><button type="button" aria-label="Move earlier" className="p-1" onClick={() => setImages((a) => move(a, i, -1))}><ArrowUp className="h-4 w-4" /></button><button type="button" aria-label="Move later" className="p-1" onClick={() => setImages((a) => move(a, i, 1))}><ArrowDown className="h-4 w-4" /></button></span><button type="button" aria-label="Remove image" className="p-1 text-red-700" onClick={() => removeImage(im)}><Trash2 className="h-4 w-4" /></button></div>
               </li>
             ))}
