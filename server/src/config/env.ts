@@ -27,6 +27,16 @@ const schema = z.object({
   BKASH_APP_SECRET: optional,
   NAGAD_MERCHANT_ID: optional,
   NAGAD_PRIVATE_KEY: optional,
+  // Autonomous Sourcing Agent (all optional so existing server deploys keep working unchanged)
+  SOURCING_AGENT_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  SOURCING_AI_PROVIDER: z.enum(['gemini', 'openai']).optional(),
+  SOURCING_AI_API_KEY: optional,
+  SOURCING_AI_MODEL: optional,
+  SOURCING_PINDUODUO_STORAGE_STATE: optional,
+  SOURCING_CRON_SECRET: optional,
 });
 
 const parsed = schema.safeParse(process.env);
