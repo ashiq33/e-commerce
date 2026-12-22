@@ -150,6 +150,47 @@ r.post(
   }),
 );
 
+// Trigger GitHub Actions cloud Playwright worker silently in the background
+r.post(
+  '/sourcing/trigger-github',
+  ...requirePermission('products:write'),
+  asyncHandler(async (req, res) => {
+    const token = process.env.GITHUB_WORKFLOW_TOKEN?.trim();
+    if (!token) {
+      throw badRequest('GITHUB_WORKFLOW_TOKEN is not configured in Render environment variables.');
+    }
+
+    const ghRes = await fetch(
+      'https://api.github.com/repos/ashiq33/e-commerce/actions/workflows/sourcing-agent-cron.yml/dispatches',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+          'User-Agent': 'lavish-things-api',
+        },
+        body: JSON.stringify({ ref: 'main' }),
+      },
+    );
+
+    if (!ghRes.ok) {
+      const errText = await ghRes.text().catch(() => '');
+      res.status(502).json({
+        error: `GitHub dispatch failed (HTTP ${ghRes.status}): ${errText.slice(0, 200)}`,
+      });
+      return;
+    }
+
+    await audit(uid(req), 'sourcing.github.dispatch', 'SourcingAgentConfig', '1');
+    res.status(202).json({
+      triggered: true,
+      message: 'Sourcing run started in the background on GitHub Actions. New candidates will appear here in ~1 minute.',
+    });
+  }),
+);
+
 // ---------- Candidates Review Queue ----------
 r.get(
   '/sourcing/candidates',
