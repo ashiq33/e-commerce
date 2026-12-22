@@ -1,0 +1,26 @@
+{
+  "name": "lavish-things-local-sourcing-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Playwright worker that sources products from an authenticated Pinduoduo session and submits them to the live Lavish Things backend in Review Mode.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "login": "tsx src/index.ts login",
+    "run-once": "tsx src/index.ts run-once",
+    "start": "tsx src/index.ts start",
+    "status": "tsx src/index.ts status",
+    "test": "tsx src/pricing.test.ts",
+    "install-browser": "playwright install chromium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright": "^1.49.0",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3"
+  }
+}
