@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, CheckCircle2, Pause, Play, RefreshCw, Upload, XCircle } from 'lucide-react';
+import { Bot, CheckCircle2, ImagePlus, Pause, Pencil, Play, RefreshCw, Upload, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Input, Select } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
@@ -88,6 +88,19 @@ interface Candidate {
   createdAt: string;
 }
 
+interface EditDraft {
+  id: string;
+  title: string;
+  categoryKey: string;
+  rmbPrice: string;
+  weightKg: string;
+  finalPrice: string;
+  sizesText: string;
+  colorsText: string;
+  imageUrls: string[];
+  newImageUrl: string;
+}
+
 const CATEGORY_LABELS: Record<string, string> = {
   WOMENS_CLOTHING: "Women's Clothing",
   WOMENS_SHOES: "Women's Shoes",
@@ -98,12 +111,19 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
+const parseList = (raw: string) =>
+  raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 export default function SourcingAgent() {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('PENDING_REVIEW');
   const [msg, setMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [editingWeight, setEditingWeight] = useState<Record<string, string>>({});
+  const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const stats = useQuery({
     queryKey: ['admin', 'sourcing', 'stats'],
@@ -157,10 +177,16 @@ export default function SourcingAgent() {
   const patchCandidate = useMutation({
     mutationFn: (v: { id: string; body: Record<string, unknown> }) => api(`/admin/sourcing/candidates/${v.id}`, { method: 'PATCH', body: v.body }),
     onSuccess: () => {
-      setMsg({ kind: 'success', text: 'Candidate updated and pricing recalculated.' });
+      setMsg({ kind: 'success', text: 'Candidate updated.' });
+      setEditDraft(null);
+      setEditError(null);
       refresh();
     },
-    onError: (e) => setMsg({ kind: 'error', text: errorMessage(e) }),
+    onError: (e) => {
+      const text = errorMessage(e);
+      if (editDraft) setEditError(text);
+      else setMsg({ kind: 'error', text });
+    },
   });
 
   const publishOne = useMutation({
@@ -182,6 +208,106 @@ export default function SourcingAgent() {
   });
 
   const s = stats.data;
+  const rate = Number(s?.config.rmbToBdtRate ?? 20);
+  const shipPerKg = Number(s?.config.shippingPerKgBdt ?? 900);
+  const markupPct = Number(s?.config.markupPercent ?? 45);
+
+  const openEditor = (c: Candidate) => {
+    setEditError(null);
+    setEditDraft({
+      id: c.id,
+      title: c.title,
+      categoryKey: c.categoryKey,
+      rmbPrice: String(Number(c.rmbPrice)),
+      weightKg: String(Number(c.weightKg)),
+      finalPrice: String(Math.ceil(Number(c.finalSellingPriceBdt))),
+      sizesText: (c.sizesJson ?? ['Standard']).join(', '),
+      colorsText: (c.colorsJson ?? ['Default']).join(', '),
+      imageUrls: [...(c.imageUrlsJson ?? [])],
+      newImageUrl: '',
+    });
+  };
+
+  const handleAddImage = () => {
+    if (!editDraft) return;
+    const url = editDraft.newImageUrl.trim();
+    if (!url) return;
+    if (!/^https?:\/\/.+/i.test(url)) {
+      setEditError('Image URL must start with http:// or https://');
+      return;
+    }
+    if (editDraft.imageUrls.length >= 10) {
+      setEditError('Maximum 10 pictures per product.');
+      return;
+    }
+    if (editDraft.imageUrls.includes(url)) {
+      setEditError('That image URL is already added.');
+      return;
+    }
+    setEditError(null);
+    setEditDraft({ ...editDraft, imageUrls: [...editDraft.imageUrls, url], newImageUrl: '' });
+  };
+
+  const handleSaveDraft = () => {
+    if (!editDraft) return;
+    const rmb = Number(editDraft.rmbPrice);
+    const kg = Number(editDraft.weightKg);
+    const finalNum = Number(editDraft.finalPrice);
+    const sizes = parseList(editDraft.sizesText);
+    const colors = parseList(editDraft.colorsText);
+
+    if (editDraft.title.trim().length < 2) {
+      setEditError('Title must be at least 2 characters.');
+      return;
+    }
+    if (!Number.isFinite(rmb) || rmb <= 0) {
+      setEditError('Enter a valid RMB price greater than 0.');
+      return;
+    }
+    if (!Number.isFinite(kg) || kg <= 0) {
+      setEditError('Enter a valid weight (KG) greater than 0.');
+      return;
+    }
+    if (!Number.isFinite(finalNum) || finalNum <= 0) {
+      setEditError('Enter a valid final price (BDT) greater than 0.');
+      return;
+    }
+    if (sizes.length === 0) {
+      setEditError('Add at least one size (e.g. S, M, L, XL).');
+      return;
+    }
+    if (editDraft.imageUrls.length === 0) {
+      setEditError('Keep at least one product picture.');
+      return;
+    }
+
+    const landed = rmb * rate + kg * shipPerKg;
+    const formulaPrice = Math.ceil(landed * (1 + markupPct / 100));
+
+    const body: Record<string, unknown> = {
+      title: editDraft.title.trim(),
+      categoryKey: editDraft.categoryKey,
+      rmbPrice: rmb,
+      weightKg: kg,
+      sizes,
+      colors: colors.length ? colors : ['Default'],
+      imageUrls: editDraft.imageUrls,
+    };
+
+    if (Math.ceil(finalNum) !== formulaPrice) {
+      body.finalSellingPriceBdt = Math.ceil(finalNum);
+    }
+
+    setEditError(null);
+    patchCandidate.mutate({ id: editDraft.id, body });
+  };
+
+  const draftRmb = Number(editDraft?.rmbPrice ?? 0);
+  const draftKg = Number(editDraft?.weightKg ?? 0);
+  const draftLanded = draftRmb > 0 && draftKg > 0 ? draftRmb * rate + draftKg * shipPerKg : 0;
+  const draftFormulaPrice = draftLanded > 0 ? Math.ceil(draftLanded * (1 + markupPct / 100)) : 0;
+  const draftFinalNum = Number(editDraft?.finalPrice ?? 0);
+  const draftProfit = draftLanded > 0 && draftFinalNum > 0 ? Math.round((Math.ceil(draftFinalNum) - draftLanded) * 100) / 100 : 0;
 
   return (
     <>
@@ -234,7 +360,7 @@ export default function SourcingAgent() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-charcoal/60">
-                  Last run: {fmtTime(s.lastExecutionAt)} · Next run: {fmtTime(s.nextScheduledAt)} · Formula: (RMB × {Number(s.config.rmbToBdtRate)} + KG × {Number(s.config.shippingPerKgBdt)}) × {(1 + Number(s.config.markupPercent) / 100).toFixed(2)}
+                  Last run: {fmtTime(s.lastExecutionAt)} · Next run: {fmtTime(s.nextScheduledAt)} · Formula: (RMB × {rate} + KG × {shipPerKg}) × {(1 + markupPct / 100).toFixed(2)}
                 </p>
               </div>
             </div>
@@ -312,15 +438,32 @@ export default function SourcingAgent() {
       >
         {candidates.data?.items.map((c) => {
           const wVal = editingWeight[c.id] ?? String(c.weightKg);
+          const imgs = c.imageUrlsJson ?? [];
+          const sizes = c.sizesJson ?? [];
           return (
             <tr key={c.id}>
-              <Td className="max-w-[260px]">
-                <p className="font-medium leading-snug">{c.title}</p>
-                <a href={c.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-gold-dark underline">
-                  Source listing
-                </a>
-                {c.rejectionReason && <p className="mt-1 text-xs text-red-700">{c.rejectionReason}</p>}
-                {c.lastError && <p className="mt-1 text-xs text-red-700">{c.lastError}</p>}
+              <Td className="max-w-[280px]">
+                <div className="flex items-start gap-2.5">
+                  {imgs[0] && (
+                    <img
+                      src={imgs[0]}
+                      alt={c.title}
+                      className="h-11 w-11 shrink-0 border border-charcoal/15 object-cover"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-medium leading-snug">{c.title}</p>
+                    <p className="mt-0.5 text-[11px] text-charcoal/60">
+                      {imgs.length} pic{imgs.length === 1 ? '' : 's'}
+                      {sizes.length ? ` · Sizes: ${sizes.join(', ')}` : ''}
+                    </p>
+                    <a href={c.sourceUrl} target="_blank" rel="noreferrer" className="text-xs text-gold-dark underline">
+                      Source listing
+                    </a>
+                    {c.rejectionReason && <p className="mt-1 text-xs text-red-700">{c.rejectionReason}</p>}
+                    {c.lastError && <p className="mt-1 text-xs text-red-700">{c.lastError}</p>}
+                  </div>
+                </div>
               </Td>
               <Td className="text-xs">{CATEGORY_LABELS[c.categoryKey] ?? c.categoryKey}</Td>
               <Td>¥{Number(c.rmbPrice).toFixed(2)}</Td>
@@ -346,26 +489,226 @@ export default function SourcingAgent() {
               <Td className="font-semibold">{formatBDT(c.finalSellingPriceBdt)}</Td>
               <Td><StatusPill status={c.status} /></Td>
               <Td className="whitespace-nowrap text-right">
-                {c.status === 'PENDING_REVIEW' && (
-                  <div className="inline-flex gap-1">
-                    <Button size="sm" variant="ghost" title="Approve" onClick={() => patchCandidate.mutate({ id: c.id, body: { status: 'APPROVED' } })}>
-                      <CheckCircle2 className="h-4 w-4 text-green-700" />
+                <div className="inline-flex items-center gap-1">
+                  {(c.status === 'PENDING_REVIEW' || c.status === 'APPROVED' || c.status === 'FAILED') && (
+                    <Button size="sm" variant="ghost" title="Edit pictures, sizes & price" onClick={() => openEditor(c)}>
+                      <Pencil className="h-4 w-4 text-charcoal/80" />
                     </Button>
-                    <Button size="sm" variant="ghost" title="Reject" onClick={() => patchCandidate.mutate({ id: c.id, body: { status: 'REJECTED' } })}>
-                      <XCircle className="h-4 w-4 text-red-700" />
+                  )}
+                  {c.status === 'PENDING_REVIEW' && (
+                    <>
+                      <Button size="sm" variant="ghost" title="Approve" onClick={() => patchCandidate.mutate({ id: c.id, body: { status: 'APPROVED' } })}>
+                        <CheckCircle2 className="h-4 w-4 text-green-700" />
+                      </Button>
+                      <Button size="sm" variant="ghost" title="Reject" onClick={() => patchCandidate.mutate({ id: c.id, body: { status: 'REJECTED' } })}>
+                        <XCircle className="h-4 w-4 text-red-700" />
+                      </Button>
+                    </>
+                  )}
+                  {(c.status === 'APPROVED' || c.status === 'FAILED') && (
+                    <Button size="sm" onClick={() => publishOne.mutate(c.id)} disabled={publishOne.isPending}>
+                      Publish
                     </Button>
-                  </div>
-                )}
-                {(c.status === 'APPROVED' || c.status === 'FAILED') && (
-                  <Button size="sm" onClick={() => publishOne.mutate(c.id)} disabled={publishOne.isPending}>
-                    Publish
-                  </Button>
-                )}
+                  )}
+                </div>
               </Td>
             </tr>
           );
         })}
       </Table>
+
+      {/* Edit Candidate Modal */}
+      {editDraft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-charcoal/15 bg-ivory p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-sans text-lg font-semibold">Edit Candidate</h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => {
+                  setEditDraft(null);
+                  setEditError(null);
+                }}
+                className="p-1 text-charcoal/60 hover:text-charcoal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {editError && <Notice kind="error">{editError}</Notice>}
+
+            <div className="space-y-4 text-sm">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-charcoal/70">Product Title</label>
+                <Input
+                  value={editDraft.title}
+                  onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-charcoal/70">Category</label>
+                  <Select
+                    value={editDraft.categoryKey}
+                    onChange={(e) => setEditDraft({ ...editDraft, categoryKey: e.target.value })}
+                  >
+                    {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>{label}</option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-charcoal/70">RMB Price (¥)</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={editDraft.rmbPrice}
+                    onChange={(e) => setEditDraft({ ...editDraft, rmbPrice: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-charcoal/70">Weight (KG)</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={editDraft.weightKg}
+                    onChange={(e) => setEditDraft({ ...editDraft, weightKg: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-charcoal/70">Final Selling Price (BDT)</label>
+                    {draftFormulaPrice > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditDraft({ ...editDraft, finalPrice: String(draftFormulaPrice) })}
+                        className="text-[11px] text-gold-dark underline"
+                      >
+                        Use formula ({formatBDT(draftFormulaPrice)})
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    type="number"
+                    step="1"
+                    min="1"
+                    value={editDraft.finalPrice}
+                    onChange={(e) => setEditDraft({ ...editDraft, finalPrice: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {draftLanded > 0 && (
+                <div className="flex flex-wrap gap-4 border border-charcoal/10 bg-white px-3 py-2 text-xs">
+                  <span>Landed: <strong>{formatBDT(draftLanded)}</strong></span>
+                  <span>Formula: <strong>{formatBDT(draftFormulaPrice)}</strong></span>
+                  <span className={draftProfit >= 0 ? 'text-green-700' : 'text-red-700'}>
+                    Profit: <strong>{formatBDT(draftProfit)}</strong>
+                  </span>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-charcoal/70">Sizes (comma-separated)</label>
+                  <Input
+                    placeholder="S, M, L, XL"
+                    value={editDraft.sizesText}
+                    onChange={(e) => setEditDraft({ ...editDraft, sizesText: e.target.value })}
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {parseList(editDraft.sizesText).map((sz) => (
+                      <span key={sz} className="border border-charcoal/15 bg-white px-1.5 py-0.5 text-[11px]">{sz}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-charcoal/70">Colors (comma-separated)</label>
+                  <Input
+                    placeholder="Black, White"
+                    value={editDraft.colorsText}
+                    onChange={(e) => setEditDraft({ ...editDraft, colorsText: e.target.value })}
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {parseList(editDraft.colorsText).map((col) => (
+                      <span key={col} className="border border-charcoal/15 bg-white px-1.5 py-0.5 text-[11px]">{col}</span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Pictures manager */}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-charcoal/70">
+                  Product Pictures ({editDraft.imageUrls.length}/10)
+                </label>
+                <div className="mb-2 flex gap-2">
+                  <Input
+                    placeholder="Paste image URL (https://...)"
+                    value={editDraft.newImageUrl}
+                    onChange={(e) => setEditDraft({ ...editDraft, newImageUrl: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddImage();
+                      }
+                    }}
+                  />
+                  <Button type="button" variant="outline" size="sm" onClick={handleAddImage}>
+                    <ImagePlus className="mr-1 h-4 w-4" /> Add
+                  </Button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {editDraft.imageUrls.map((url, idx) => (
+                    <div key={`${url}-${idx}`} className="relative border border-charcoal/15 bg-white p-1">
+                      <img src={url} alt={`Picture ${idx + 1}`} className="h-20 w-full object-cover" />
+                      {idx === 0 && (
+                        <span className="absolute bottom-1 left-1 bg-charcoal/80 px-1 text-[10px] text-white">Main</span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Remove picture"
+                        onClick={() =>
+                          setEditDraft({
+                            ...editDraft,
+                            imageUrls: editDraft.imageUrls.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="absolute right-1 top-1 bg-white/90 p-0.5 text-red-700 shadow hover:bg-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditDraft(null);
+                  setEditError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handleSaveDraft} disabled={patchCandidate.isPending}>
+                {patchCandidate.isPending ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Run History */}
       {s && (
