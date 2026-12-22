@@ -128,7 +128,6 @@ function normalizePddPrice(item: Record<string, unknown>): number {
   ];
   for (const raw of fenCandidates) {
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-      // Pinduoduo JSON APIs return prices in fen (cents), e.g. 4480 -> ¥44.80
       return Number.isInteger(raw) && raw >= 100 ? raw / 100 : raw;
     }
     if (typeof raw === 'string') {
@@ -247,9 +246,9 @@ async function isBusyPage(page: Page): Promise<boolean> {
 }
 
 /**
- * Discovers up to `targetCount` real, in-stock, unique fashion products from the
- * authenticated homepage feed (`index.html`), intercepting Pinduoduo's JSON feed
- * payloads plus DOM fallback. Never bypasses login/CAPTCHA gates.
+ * Discovers up to `targetCount` real, unique fashion products directly from Pinduoduo's
+ * authenticated `index.html` JSON feed (skipping `goods.html` detail visits that trigger
+ * datacenter verification gates). Keep Review Mode (`autoPublish: false`) enabled.
  */
 export async function runPinduoduoDiscovery(opts: {
   storageStatePath: string;
@@ -265,12 +264,10 @@ export async function runPinduoduoDiscovery(opts: {
     1,
     Object.values(opts.quotas).reduce((sum, n) => sum + n, 0)
   );
-  const maxDetailAttempts = Math.min(80, targetTotal * 3);
 
   const history = loadHistorySet(opts.historyPath);
   const products: DiscoveredProduct[] = [];
   let rateLimitedCount = 0;
-  let soldOutSkipped = 0;
   let duplicateSkipped = 0;
 
   const browser = await chromium.launch({
@@ -287,7 +284,6 @@ export async function runPinduoduoDiscovery(opts: {
 
     const page = await context.newPage();
 
-    // Capture product cards directly from Pinduoduo's JSON feed responses
     const jsonCards = new Map<string, RawFeedCard>();
     let jsonResponseCount = 0;
     const responseHandler = async (res: import('playwright').Response) => {
@@ -315,7 +311,7 @@ export async function runPinduoduoDiscovery(opts: {
         products: [],
         authExpired: true,
         rateLimitedCount,
-        soldOutSkipped,
+        soldOutSkipped: 0,
         duplicateSkipped,
         message: 'AWAITING_AUTH: Pinduoduo session expired or requested verification on homepage. Refresh PINDUODUO_STORAGE_STATE secret.',
       };
@@ -328,77 +324,43 @@ export async function runPinduoduoDiscovery(opts: {
       await page.waitForTimeout(opts.delayMs);
     }
 
-    // Gently scroll down to trigger more feed JSON pages
-    for (let step = 0; step < 10; step++) {
-      if (jsonCards.size >= targetTotal * 4) break;
-      await page.evaluate(() => window.scrollBy(0, 1000)).catch(() => undefined);
-      await page.waitForTimeout(1200);
-    }
+    // Gently scroll down up to 18 steps to gather enough fashion items from JSON feed
+    let staleSteps = 0;
+    let lastCount = jsonCards.size;
+    for (let step = 0; step < 18; step++) {
+      let currentFashionCount = 0;
+      for (const card of jsonCards.values()) {
+        if (classifyFashionCategory(card.title)) currentFashionCount += 1;
+      }
+      if (currentFashionCount >= targetTotal) break;
 
-    // DOM fallback (anchors or data-goods-id)
-    const domCards = await page.evaluate((origin) => {
-      const anchors = Array.from(document.querySelectorAll('a[href*="goods_id="]'));
-      return anchors.map((el) => {
-        const href = el.getAttribute('href') || '';
-        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        const img = el.querySelector('img')?.getAttribute('src') || '';
-        const priceMatch = text.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
-        return {
-          url: href.startsWith('http') ? href : `${origin}/${href.replace(/^\/+/, '')}`,
-          title: text.slice(0, 160),
-          rmbPrice: priceMatch ? Number(priceMatch[1]) : 0,
-          imageUrl: img,
-        };
-      });
-    }, baseOrigin);
+      await page.evaluate(() => window.scrollBy(0, 1200)).catch(() => undefined);
+      await page.waitForTimeout(1400);
 
-    const allCards = new Map<string, RawFeedCard>(jsonCards);
-    for (const card of domCards) {
-      const gid = extractGoodsId(card.url);
-      if (gid && !allCards.has(gid) && card.rmbPrice > 0 && card.imageUrl && card.title) {
-        allCards.set(gid, { goodsId: gid, ...card });
+      if (jsonCards.size === lastCount) {
+        staleSteps += 1;
+        if (staleSteps >= 4) break;
+      } else {
+        staleSteps = 0;
+        lastCount = jsonCards.size;
       }
     }
 
+    page.off('response', responseHandler);
+
     const fashionCards: Array<RawFeedCard & { categoryKey: SourcingCategoryKey }> = [];
-    for (const card of allCards.values()) {
+    for (const card of jsonCards.values()) {
       const categoryKey = classifyFashionCategory(card.title);
       if (categoryKey) fashionCards.push({ ...card, categoryKey });
     }
 
     console.log(
-      `Feed stats: JSON responses=${jsonResponseCount}, JSON goods=${jsonCards.size}, DOM anchors=${domCards.length}, total unique=${allCards.size}, fashion matched=${fashionCards.length}`
+      `Feed stats: JSON responses=${jsonResponseCount}, JSON goods=${jsonCards.size}, fashion matched=${fashionCards.length}`
     );
 
-    if (allCards.size === 0) {
-      const snippet = ((await page.textContent('body').catch(() => '')) ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
-      console.log(`Body snippet: ${snippet || '(empty)'}`);
-      return {
-        products: [],
-        authExpired: false,
-        rateLimitedCount,
-        soldOutSkipped,
-        duplicateSkipped,
-        message: 'Homepage feed returned 0 goods from both JSON API and DOM.',
-      };
-    }
-
-    if (fashionCards.length === 0) {
-      return {
-        products: [],
-        authExpired: false,
-        rateLimitedCount,
-        soldOutSkipped,
-        duplicateSkipped,
-        message: `Homepage feed loaded (${allCards.size} goods) but 0 matched fashion categories.`,
-      };
-    }
-
-    page.off('response', responseHandler);
-
-    let detailAttempts = 0;
+    // Build qualified products directly from JSON feed (no detail-page visit)
     for (const card of fashionCards) {
-      if (products.length >= targetTotal || detailAttempts >= maxDetailAttempts) break;
+      if (products.length >= targetTotal) break;
 
       const dedupeKey = `goods:${card.goodsId}`;
       const imgKey = `img:${hashUrl(card.imageUrl)}`;
@@ -407,43 +369,6 @@ export async function runPinduoduoDiscovery(opts: {
         continue;
       }
 
-      detailAttempts += 1;
-      await page.waitForTimeout(opts.delayMs);
-      await page.goto(card.url, { waitUntil: 'domcontentloaded', timeout: 30_000 }).catch(() => undefined);
-      await page.waitForTimeout(1000);
-
-      if (await isAuthOrCaptchaPage(page)) {
-        if (products.length > 0) saveHistoryKeys(opts.historyPath, history);
-        return {
-          products,
-          authExpired: true,
-          rateLimitedCount,
-          soldOutSkipped,
-          duplicateSkipped,
-          message: `AWAITING_AUTH: Verification requested on product detail page (collected ${products.length} before stop).`,
-        };
-      }
-
-      const bodyText = (await page.textContent('body').catch(() => '')) ?? '';
-      if (/商品已售罄|已售罄|已下架/.test(bodyText)) {
-        soldOutSkipped += 1;
-        continue;
-      }
-
-      const gramMatch = bodyText.match(/(?:重量|净重|毛重)[^\d]{0,8}(\d{2,5})\s*(?:g|克)/i);
-      const kgMatch = bodyText.match(/(?:重量|净重|毛重)[^\d]{0,8}(\d+(?:\.\d{1,2})?)\s*(?:kg|千克|公斤)/i);
-      const supplierWeightGrams = gramMatch
-        ? Number(gramMatch[1])
-        : kgMatch
-          ? Math.round(Number(kgMatch[1]) * 1000)
-          : null;
-
-      const detailImages = await page.evaluate(() => {
-        const imgs = Array.from(document.querySelectorAll('img[src*="pddpic.com"]'));
-        return [...new Set(imgs.map((i) => i.getAttribute('src') || '').filter(Boolean))].slice(0, 6);
-      });
-
-      const images = detailImages.length ? detailImages : [card.imageUrl];
       products.push({
         sourceUrl: card.url,
         sourceGoodsId: card.goodsId,
@@ -451,29 +376,35 @@ export async function runPinduoduoDiscovery(opts: {
         sourceTitle: card.title,
         sourceDescription: card.title,
         rmbPrice: card.rmbPrice,
-        supplierWeightGrams,
+        supplierWeightGrams: null,
         sizes: card.categoryKey.includes('SHOES')
           ? ['38', '39', '40', '41', '42']
           : card.categoryKey.includes('CLOTHING')
             ? ['S', 'M', 'L', 'XL']
             : ['Standard'],
         colors: ['Default'],
-        imageUrls: images,
+        imageUrls: [card.imageUrl],
       });
 
       history.add(dedupeKey);
       history.add(imgKey);
     }
 
-    saveHistoryKeys(opts.historyPath, history);
+    if (products.length > 0) {
+      saveHistoryKeys(opts.historyPath, history);
+    }
+
     await context.close();
 
     return {
       products,
       authExpired: false,
       rateLimitedCount,
-      soldOutSkipped,
+      soldOutSkipped: 0,
       duplicateSkipped,
+      ...(products.length === 0
+        ? { message: `Homepage feed returned ${jsonCards.size} goods (${fashionCards.length} fashion) but 0 new items remained.` }
+        : {}),
     };
   } finally {
     await browser.close().catch(() => undefined);
