@@ -1,0 +1,22 @@
+name: Autonomous Sourcing Agent Schedule
+
+on:
+  schedule:
+    # Runs daily at 04:00 UTC (10:00 AM Bangladesh Time)
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-sourcing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Lavish Things Sourcing Agent
+        run: |
+          if [ -z "${{ secrets.SOURCING_CRON_SECRET }}" ]; then
+            echo "SOURCING_CRON_SECRET is not set in GitHub repository secrets. Skipping."
+            exit 0
+          fi
+          curl -sfS -X POST \
+            -H "Authorization: Bearer ${{ secrets.SOURCING_CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            "https://lavish-things-api.onrender.com/api/admin/sourcing/cron-trigger"
