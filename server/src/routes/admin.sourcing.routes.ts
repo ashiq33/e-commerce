@@ -53,6 +53,10 @@ const candidatePatchSchema = z.object({
   weightKg: z.number().positive().max(30).optional(),
   weightStatus: z.enum(['VERIFIED', 'ESTIMATED']).optional(),
   rmbPrice: z.number().positive().max(100_000).optional(),
+  finalSellingPriceBdt: z.number().positive().max(1_000_000).optional(),
+  sizes: z.array(z.string().min(1).max(30)).min(1).max(20).optional(),
+  colors: z.array(z.string().min(1).max(40)).min(1).max(20).optional(),
+  imageUrls: z.array(z.string().url()).min(1).max(10).optional(),
   status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(),
   rejectionReason: z.string().max(500).nullable().optional(),
 });
@@ -185,6 +189,16 @@ r.patch(
       markupPercent: Number(config.markupPercent),
     });
 
+    // Respect manual final price override if provided; otherwise use exact formula
+    const finalSellingPriceBdt =
+      patch.finalSellingPriceBdt !== undefined
+        ? Math.ceil(patch.finalSellingPriceBdt)
+        : pricing.finalSellingPriceBdt;
+    const profitAmountBdt =
+      patch.finalSellingPriceBdt !== undefined
+        ? Math.round((finalSellingPriceBdt - pricing.totalLandedCostBdt) * 100) / 100
+        : pricing.profitAmountBdt;
+
     const updated = await prisma.sourcingCandidate.update({
       where: { id: existing.id },
       data: {
@@ -193,6 +207,9 @@ r.patch(
         ...(patch.description !== undefined ? { description: patch.description } : {}),
         ...(patch.categoryKey !== undefined ? { categoryKey: patch.categoryKey } : {}),
         ...(patch.weightStatus !== undefined ? { weightStatus: patch.weightStatus } : {}),
+        ...(patch.sizes !== undefined ? { sizesJson: patch.sizes } : {}),
+        ...(patch.colors !== undefined ? { colorsJson: patch.colors } : {}),
+        ...(patch.imageUrls !== undefined ? { imageUrlsJson: patch.imageUrls } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.rejectionReason !== undefined ? { rejectionReason: patch.rejectionReason } : {}),
         rmbPrice: pricing.rmbPrice,
@@ -200,9 +217,9 @@ r.patch(
         weightKg: pricing.weightKg,
         shippingCostBdt: pricing.shippingCostBdt,
         totalLandedCostBdt: pricing.totalLandedCostBdt,
-        profitAmountBdt: pricing.profitAmountBdt,
+        profitAmountBdt,
         rawSellingPriceBdt: pricing.rawSellingPriceBdt,
-        finalSellingPriceBdt: pricing.finalSellingPriceBdt,
+        finalSellingPriceBdt,
       },
     });
     res.json({ item: updated });
