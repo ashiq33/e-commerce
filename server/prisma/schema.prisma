@@ -529,3 +529,116 @@ model SearchTerm {
 
   @@index([count])
 }
+
+// ---------- Autonomous Product Sourcing Agent ----------
+
+enum SourcingCategoryKey {
+  WOMENS_CLOTHING
+  WOMENS_SHOES
+  WOMENS_ACCESSORIES
+  MENS_CLOTHING
+  MENS_SHOES
+  MENS_ACCESSORIES
+}
+
+enum SourcingWeightStatus {
+  VERIFIED
+  ESTIMATED
+}
+
+enum SourcingRunStatus {
+  RUNNING
+  COMPLETED
+  AWAITING_AUTH
+  FAILED
+}
+
+enum SourcingCandidateStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  DUPLICATE
+  UPLOADED
+  FAILED
+}
+
+model SourcingAgentConfig {
+  id                    Int       @id @default(1)
+  isPaused              Boolean   @default(false)
+  autoPublish           Boolean   @default(false)
+  scheduleIntervalHours Int       @default(24)
+  targetCountPerRun     Int       @default(25)
+  rmbToBdtRate          Decimal   @default(20) @db.Decimal(10, 4)
+  shippingPerKgBdt      Decimal   @default(900) @db.Decimal(10, 2)
+  markupPercent         Decimal   @default(45) @db.Decimal(10, 2)
+  rotationIndex         Int       @default(0)
+  categoryMapJson       Json?
+  lastRunAt             DateTime?
+  nextRunAt             DateTime?
+  updatedAt             DateTime  @updatedAt
+}
+
+model SourcingRun {
+  id                  String              @id @default(cuid())
+  triggerType         String              @default("MANUAL")
+  status              SourcingRunStatus   @default(RUNNING)
+  targetCount         Int                 @default(25)
+  categoryQuotasJson  Json?
+  discoveredCount     Int                 @default(0)
+  analyzedCount       Int                 @default(0)
+  approvedCount       Int                 @default(0)
+  rejectedCount       Int                 @default(0)
+  duplicatesPrevented Int                 @default(0)
+  uploadedCount       Int                 @default(0)
+  failedCount         Int                 @default(0)
+  summaryNote         String?
+  logsJson            Json?
+  startedAt           DateTime            @default(now())
+  finishedAt          DateTime?
+  candidates          SourcingCandidate[]
+
+  @@index([status, startedAt])
+}
+
+model SourcingCandidate {
+  id                   String                  @id @default(cuid())
+  runId                String?
+  run                  SourcingRun?            @relation(fields: [runId], references: [id], onDelete: SetNull)
+  categoryKey          SourcingCategoryKey
+  sourceUrl            String
+  sourceGoodsId        String?
+  sourceTitle          String
+  title                String
+  shortDescription     String                  @default("")
+  description          String                  @default("")
+  rmbPrice             Decimal                 @db.Decimal(12, 2)
+  productCostBdt       Decimal                 @db.Decimal(12, 2)
+  weightKg             Decimal                 @db.Decimal(8, 3)
+  weightStatus         SourcingWeightStatus    @default(ESTIMATED)
+  weightBasis          String                  @default("")
+  shippingCostBdt      Decimal                 @db.Decimal(12, 2)
+  totalLandedCostBdt   Decimal                 @db.Decimal(12, 2)
+  profitAmountBdt      Decimal                 @db.Decimal(12, 2)
+  rawSellingPriceBdt   Decimal                 @db.Decimal(12, 2)
+  finalSellingPriceBdt Decimal                 @db.Decimal(12, 2)
+  sizesJson            Json?
+  colorsJson           Json?
+  imageUrlsJson        Json?
+  imageHashes          String[]                @default([])
+  variationHash        String?
+  tagsJson             Json?
+  status               SourcingCandidateStatus @default(PENDING_REVIEW)
+  rejectionReason      String?
+  productId            String?
+  retryCount           Int                     @default(0)
+  lastError            String?
+  uploadedAt           DateTime?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  @@index([status, createdAt])
+  @@index([sourceGoodsId])
+  @@index([sourceUrl])
+  @@index([categoryKey, status])
+  @@index([runId])
+}
