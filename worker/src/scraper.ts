@@ -42,6 +42,14 @@ export interface ScrapeResult {
   message?: string;
 }
 
+interface RawFeedCard {
+  goodsId: string;
+  url: string;
+  title: string;
+  rmbPrice: number;
+  imageUrl: string;
+}
+
 export function allocateCategoryQuotas(total: number, rotationIndex: number): Record<SourcingCategoryKey, number> {
   const count = SOURCING_CATEGORIES.length;
   const base = Math.floor(total / count);
@@ -100,10 +108,88 @@ function parseProxyConfig(proxyUrl?: string): LaunchOptions['proxy'] | undefined
   }
 }
 
+function safePath(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return rawUrl.split('?')[0];
+  }
+}
+
+function normalizePddPrice(item: Record<string, unknown>): number {
+  const fenCandidates = [
+    item.min_group_price,
+    item.group_price,
+    item.min_on_sale_group_price,
+    item.min_normal_price,
+    item.normal_price,
+    item.price,
+  ];
+  for (const raw of fenCandidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      // Pinduoduo JSON APIs return prices in fen (cents), e.g. 4480 -> ¥44.80
+      return Number.isInteger(raw) && raw >= 100 ? raw / 100 : raw;
+    }
+    if (typeof raw === 'string') {
+      const m = raw.match(/(\d+(?:\.\d{1,2})?)/);
+      if (m) {
+        const val = Number(m[1]);
+        if (val > 0) return raw.includes('.') ? val : val >= 100 ? val / 100 : val;
+      }
+    }
+  }
+  return 0;
+}
+
+function collectGoodsFromJson(
+  node: unknown,
+  baseOrigin: string,
+  out: Map<string, RawFeedCard>,
+  depth = 0
+) {
+  if (depth > 8 || node == null || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const entry of node) collectGoodsFromJson(entry, baseOrigin, out, depth + 1);
+    return;
+  }
+
+  const obj = node as Record<string, unknown>;
+  const rawId = obj.goods_id ?? obj.goodsId;
+  const goodsId =
+    typeof rawId === 'number' || typeof rawId === 'string'
+      ? String(rawId).trim()
+      : '';
+
+  if (/^\d{6,}$/.test(goodsId) && !out.has(goodsId)) {
+    const title = String(obj.goods_name ?? obj.short_name ?? obj.title ?? '').trim();
+    const img = String(
+      obj.hd_thumb_url ?? obj.thumb_url ?? obj.image_url ?? obj.hd_url ?? obj.pic_url ?? ''
+    ).trim();
+    const rmbPrice = normalizePddPrice(obj);
+
+    if (title && img && rmbPrice > 0) {
+      const fullImg = img.startsWith('//') ? `https:${img}` : img;
+      out.set(goodsId, {
+        goodsId,
+        url: `${baseOrigin}/goods.html?goods_id=${goodsId}`,
+        title: title.slice(0, 160),
+        rmbPrice,
+        imageUrl: fullImg,
+      });
+    }
+  }
+
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === 'object') {
+      collectGoodsFromJson(val, baseOrigin, out, depth + 1);
+    }
+  }
+}
+
 function classifyFashionCategory(title: string): SourcingCategoryKey | null {
   const t = title.toLowerCase();
 
-  // Skip clearly non-fashion items often shown in generic feeds
   if (
     /纸巾|抽纸|洗衣液|洗发水|牙膏|沐浴露|零食|饼干|牛肉|牛奶|咖啡|茶叶|手机壳|充电器|数据线|耳机|鼠标|键盘|锅|碗|毛巾|被子|床单|猫粮|狗粮|拖把|垃圾袋|口罩/.test(
       t
@@ -162,8 +248,8 @@ async function isBusyPage(page: Page): Promise<boolean> {
 
 /**
  * Discovers up to `targetCount` real, in-stock, unique fashion products from the
- * authenticated homepage feed (`index.html`), avoiding datacenter-flagged search pages.
- * Never bypasses login/CAPTCHA gates.
+ * authenticated homepage feed (`index.html`), intercepting Pinduoduo's JSON feed
+ * payloads plus DOM fallback. Never bypasses login/CAPTCHA gates.
  */
 export async function runPinduoduoDiscovery(opts: {
   storageStatePath: string;
@@ -201,9 +287,28 @@ export async function runPinduoduoDiscovery(opts: {
 
     const page = await context.newPage();
 
+    // Capture product cards directly from Pinduoduo's JSON feed responses
+    const jsonCards = new Map<string, RawFeedCard>();
+    let jsonResponseCount = 0;
+    const responseHandler = async (res: import('playwright').Response) => {
+      try {
+        const ct = res.headers()['content-type'] || '';
+        if (!ct.includes('json')) return;
+        jsonResponseCount += 1;
+        const body = await res.json().catch(() => null);
+        if (body) collectGoodsFromJson(body, baseOrigin, jsonCards);
+      } catch {
+        // Ignore unreadable/streamed responses
+      }
+    };
+    page.on('response', responseHandler);
+
     console.log(`Opening authenticated feed: ${baseOrigin}/index.html`);
     await page.goto(`${baseOrigin}/index.html`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
     await page.waitForTimeout(opts.delayMs);
+
+    console.log(`Page loaded: ${safePath(page.url())} | Title: ${(await page.title().catch(() => '')).slice(0, 80)}`);
 
     if (await isAuthOrCaptchaPage(page)) {
       return {
@@ -223,72 +328,79 @@ export async function runPinduoduoDiscovery(opts: {
       await page.waitForTimeout(opts.delayMs);
     }
 
-    // Gently scroll down the authenticated feed to load product cards
-    const seenUrls = new Set<string>();
-    const feedCards: Array<{
-      url: string;
-      title: string;
-      rmbPrice: number;
-      imageUrl: string;
-      categoryKey: SourcingCategoryKey;
-    }> = [];
-    let rawUniqueCards = 0;
-
+    // Gently scroll down to trigger more feed JSON pages
     for (let step = 0; step < 10; step++) {
-      const batch = await page.evaluate((origin) => {
-        const anchors = Array.from(document.querySelectorAll('a[href*="goods_id="]'));
-        return anchors.map((el) => {
-          const href = el.getAttribute('href') || '';
-          const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-          const img = el.querySelector('img')?.getAttribute('src') || '';
-          const priceMatch = text.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
-          return {
-            url: href.startsWith('http') ? href : `${origin}/${href.replace(/^\/+/, '')}`,
-            title: text.slice(0, 160),
-            rmbPrice: priceMatch ? Number(priceMatch[1]) : 0,
-            imageUrl: img,
-          };
-        });
-      }, baseOrigin);
-
-      for (const card of batch) {
-        if (!card.url || seenUrls.has(card.url)) continue;
-        seenUrls.add(card.url);
-        rawUniqueCards += 1;
-
-        if (!card.rmbPrice || card.rmbPrice <= 0 || !card.imageUrl || !card.title) continue;
-        const categoryKey = classifyFashionCategory(card.title);
-        if (!categoryKey) continue;
-
-        feedCards.push({ ...card, categoryKey });
-      }
-
-      if (feedCards.length >= targetTotal * 2) break;
-      await page.evaluate(() => window.scrollBy(0, 900)).catch(() => undefined);
+      if (jsonCards.size >= targetTotal * 4) break;
+      await page.evaluate(() => window.scrollBy(0, 1000)).catch(() => undefined);
       await page.waitForTimeout(1200);
     }
 
+    // DOM fallback (anchors or data-goods-id)
+    const domCards = await page.evaluate((origin) => {
+      const anchors = Array.from(document.querySelectorAll('a[href*="goods_id="]'));
+      return anchors.map((el) => {
+        const href = el.getAttribute('href') || '';
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        const img = el.querySelector('img')?.getAttribute('src') || '';
+        const priceMatch = text.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
+        return {
+          url: href.startsWith('http') ? href : `${origin}/${href.replace(/^\/+/, '')}`,
+          title: text.slice(0, 160),
+          rmbPrice: priceMatch ? Number(priceMatch[1]) : 0,
+          imageUrl: img,
+        };
+      });
+    }, baseOrigin);
+
+    const allCards = new Map<string, RawFeedCard>(jsonCards);
+    for (const card of domCards) {
+      const gid = extractGoodsId(card.url);
+      if (gid && !allCards.has(gid) && card.rmbPrice > 0 && card.imageUrl && card.title) {
+        allCards.set(gid, { goodsId: gid, ...card });
+      }
+    }
+
+    const fashionCards: Array<RawFeedCard & { categoryKey: SourcingCategoryKey }> = [];
+    for (const card of allCards.values()) {
+      const categoryKey = classifyFashionCategory(card.title);
+      if (categoryKey) fashionCards.push({ ...card, categoryKey });
+    }
+
     console.log(
-      `Homepage feed scanned: ${rawUniqueCards} unique cards found, ${feedCards.length} matched fashion categories.`
+      `Feed stats: JSON responses=${jsonResponseCount}, JSON goods=${jsonCards.size}, DOM anchors=${domCards.length}, total unique=${allCards.size}, fashion matched=${fashionCards.length}`
     );
 
-    if (feedCards.length === 0) {
+    if (allCards.size === 0) {
+      const snippet = ((await page.textContent('body').catch(() => '')) ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      console.log(`Body snippet: ${snippet || '(empty)'}`);
       return {
         products: [],
         authExpired: false,
         rateLimitedCount,
         soldOutSkipped,
         duplicateSkipped,
-        message: `Homepage feed loaded (${rawUniqueCards} raw cards) but 0 fashion items matched.`,
+        message: 'Homepage feed returned 0 goods from both JSON API and DOM.',
       };
     }
 
+    if (fashionCards.length === 0) {
+      return {
+        products: [],
+        authExpired: false,
+        rateLimitedCount,
+        soldOutSkipped,
+        duplicateSkipped,
+        message: `Homepage feed loaded (${allCards.size} goods) but 0 matched fashion categories.`,
+      };
+    }
+
+    page.off('response', responseHandler);
+
     let detailAttempts = 0;
-    for (const card of feedCards) {
+    for (const card of fashionCards) {
       if (products.length >= targetTotal || detailAttempts >= maxDetailAttempts) break;
 
-      const goodsId = extractGoodsId(card.url);
-      const dedupeKey = goodsId ? `goods:${goodsId}` : `url:${hashUrl(card.url)}`;
+      const dedupeKey = `goods:${card.goodsId}`;
       const imgKey = `img:${hashUrl(card.imageUrl)}`;
       if (history.has(dedupeKey) || history.has(imgKey)) {
         duplicateSkipped += 1;
@@ -334,7 +446,7 @@ export async function runPinduoduoDiscovery(opts: {
       const images = detailImages.length ? detailImages : [card.imageUrl];
       products.push({
         sourceUrl: card.url,
-        sourceGoodsId: goodsId,
+        sourceGoodsId: card.goodsId,
         categoryKey: card.categoryKey,
         sourceTitle: card.title,
         sourceDescription: card.title,
