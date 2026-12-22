@@ -78,6 +78,20 @@ export function hashUrl(url: string): string {
   return createHash('sha256').update(url.trim().split('?')[0].toLowerCase()).digest('hex');
 }
 
+function detectBaseOrigin(storageStatePath: string): string {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.resolve(storageStatePath), 'utf8')) as {
+      cookies?: Array<{ domain?: string }>;
+    };
+    const domains = (parsed.cookies ?? []).map((c) => c.domain ?? '');
+    if (domains.some((d) => d.includes('yangkeduo.com'))) return 'https://mobile.yangkeduo.com';
+    if (domains.some((d) => d.includes('pinduoduo.com'))) return 'https://mobile.pinduoduo.com';
+  } catch {
+    // Fall through to default
+  }
+  return 'https://mobile.yangkeduo.com';
+}
+
 function loadHistorySet(historyPath: string): Set<string> {
   try {
     if (!fs.existsSync(historyPath)) return new Set();
@@ -108,7 +122,7 @@ async function isBusyPage(page: Page): Promise<boolean> {
 
 /**
  * Discovers up to `targetCount` real, in-stock, unique fashion products across
- * all 6 categories using the authenticated local Playwright session.
+ * all 6 categories using the authenticated Playwright session.
  * Never bypasses login/CAPTCHA gates.
  */
 export async function runPinduoduoDiscovery(opts: {
@@ -119,6 +133,7 @@ export async function runPinduoduoDiscovery(opts: {
   delayMs: number;
   maxDetailFetchesPerCategory: number;
 }): Promise<ScrapeResult> {
+  const baseOrigin = detectBaseOrigin(opts.storageStatePath);
   const history = loadHistorySet(opts.historyPath);
   const products: DiscoveredProduct[] = [];
   let rateLimitedCount = 0;
@@ -136,7 +151,7 @@ export async function runPinduoduoDiscovery(opts: {
     const page = await context.newPage();
 
     // Quick session health check on homepage
-    await page.goto('https://mobile.pinduoduo.com/index.html', { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.goto(`${baseOrigin}/index.html`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.waitForTimeout(opts.delayMs);
     if (await isAuthOrCaptchaPage(page)) {
       return {
@@ -145,7 +160,7 @@ export async function runPinduoduoDiscovery(opts: {
         rateLimitedCount,
         soldOutSkipped,
         duplicateSkipped,
-        message: 'AWAITING_AUTH: Pinduoduo session expired or requested verification. Run `npm run login` to refresh.',
+        message: 'AWAITING_AUTH: Pinduoduo session expired or requested verification. Refresh PINDUODUO_STORAGE_STATE secret.',
       };
     }
 
@@ -158,7 +173,7 @@ export async function runPinduoduoDiscovery(opts: {
       for (const query of queries) {
         if (catFound >= quota) break;
 
-        const searchUrl = `https://mobile.pinduoduo.com/search_result.html?search_key=${encodeURIComponent(query)}`;
+        const searchUrl = `${baseOrigin}/search_result.html?search_key=${encodeURIComponent(query)}`;
         await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         await page.waitForTimeout(opts.delayMs);
 
@@ -169,7 +184,7 @@ export async function runPinduoduoDiscovery(opts: {
             rateLimitedCount,
             soldOutSkipped,
             duplicateSkipped,
-            message: `AWAITING_AUTH: Pinduoduo requested verification during ${categoryKey}. Run \`npm run login\` to refresh.`,
+            message: `AWAITING_AUTH: Pinduoduo requested verification during ${categoryKey}. Refresh PINDUODUO_STORAGE_STATE secret.`,
           };
         }
 
@@ -181,7 +196,7 @@ export async function runPinduoduoDiscovery(opts: {
           if (await isBusyPage(page)) continue;
         }
 
-        const cards = await page.evaluate(() => {
+        const cards = await page.evaluate((origin) => {
           const anchors = Array.from(document.querySelectorAll('a[href*="goods_id="]'));
           return anchors.slice(0, 24).map((el) => {
             const href = el.getAttribute('href') || '';
@@ -189,13 +204,13 @@ export async function runPinduoduoDiscovery(opts: {
             const img = el.querySelector('img')?.getAttribute('src') || '';
             const priceMatch = text.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
             return {
-              url: href.startsWith('http') ? href : `https://mobile.pinduoduo.com/${href.replace(/^\/+/, '')}`,
+              url: href.startsWith('http') ? href : `${origin}/${href.replace(/^\/+/, '')}`,
               title: text.slice(0, 160),
               rmbPrice: priceMatch ? Number(priceMatch[1]) : 0,
               imageUrl: img,
             };
           });
-        });
+        }, baseOrigin);
 
         for (const card of cards) {
           if (catFound >= quota || detailAttempts >= opts.maxDetailFetchesPerCategory) break;
