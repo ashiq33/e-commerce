@@ -12,10 +12,21 @@ export interface BackendSubmitResult {
   message?: string;
 }
 
+function mergeCookies(existing: string[], incoming: string[]): string[] {
+  const map = new Map<string, string>();
+  for (const raw of [...existing, ...incoming]) {
+    const pair = raw.split(';')[0]?.trim();
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    if (eq > 0) map.set(pair.slice(0, eq), pair);
+  }
+  return [...map.values()];
+}
+
 /**
- * Authenticates with the live Lavish Things backend using admin credentials
- * from local `.env` (never committed or logged) and submits discovered
- * Pinduoduo products into POST /api/admin/sourcing/run in Review Mode.
+ * Fetches a CSRF token from GET /api/csrf, logs in via POST /api/auth/login,
+ * and submits discovered Pinduoduo products into POST /api/admin/sourcing/run
+ * in Review Mode. Never logs credentials, cookies, or tokens.
  */
 export async function submitBatchToBackend(opts: {
   apiBaseUrl: string;
@@ -25,10 +36,27 @@ export async function submitBatchToBackend(opts: {
 }): Promise<BackendSubmitResult> {
   const base = opts.apiBaseUrl.replace(/\/+$/, '');
 
-  // 1. Authenticate to obtain session cookie (never logged)
+  // 1. Obtain CSRF cookie + token required by backend middleware
+  const csrfRes = await fetch(`${base}/api/csrf`, { method: 'GET' });
+  if (!csrfRes.ok) {
+    throw new Error(`Failed to fetch CSRF token (HTTP ${csrfRes.status}).`);
+  }
+  let cookies = csrfRes.headers.getSetCookie?.() ?? [];
+  const csrfBody = (await csrfRes.json()) as { csrfToken?: string };
+  const csrfToken = csrfBody.csrfToken ?? '';
+  if (!csrfToken) {
+    throw new Error('CSRF endpoint returned no token.');
+  }
+
+  // 2. Authenticate with CSRF cookie + X-CSRF-Token header
   const loginRes = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: mergeCookies([], cookies).join('; '),
+      'X-CSRF-Token': csrfToken,
+      Origin: base,
+    },
     body: JSON.stringify({
       identifier: opts.adminEmail,
       password: opts.adminPassword,
@@ -36,21 +64,25 @@ export async function submitBatchToBackend(opts: {
   });
 
   if (!loginRes.ok) {
-    throw new Error(`Backend login failed (HTTP ${loginRes.status}). Check ADMIN_EMAIL and ADMIN_PASSWORD in worker/.env.`);
+    const errText = await loginRes.text().catch(() => '');
+    throw new Error(
+      `Backend login failed (HTTP ${loginRes.status}): ${errText.slice(0, 200)}. Check ADMIN_EMAIL and ADMIN_PASSWORD GitHub secrets.`
+    );
   }
 
-  const rawCookies = loginRes.headers.getSetCookie?.() ?? [];
-  const cookieHeader = rawCookies.map((c) => c.split(';')[0]).join('; ');
+  cookies = mergeCookies(cookies, loginRes.headers.getSetCookie?.() ?? []);
+  const cookieHeader = cookies.join('; ');
   if (!cookieHeader) {
     throw new Error('Backend login succeeded but returned no session cookie.');
   }
 
-  // 2. Submit products via the existing admin sourcing endpoint (Review Mode enforced server-side)
+  // 3. Submit products via the existing admin sourcing endpoint (Review Mode enforced server-side)
   const runRes = await fetch(`${base}/api/admin/sourcing/run`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Cookie: cookieHeader,
+      'X-CSRF-Token': csrfToken,
       Origin: base,
     },
     body: JSON.stringify({ products: opts.products }),
