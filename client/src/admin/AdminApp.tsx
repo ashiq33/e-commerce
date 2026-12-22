@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, ClipboardList, FileText, FolderTree, LayoutDashboard, LogOut, Megaphone, Menu, Package, Settings as Cog, ShieldCheck, Users, X } from 'lucide-react';
+import { BarChart3, Bot, Boxes, ClipboardList, FileText, FolderTree, LayoutDashboard, LogOut, Megaphone, Menu, Package, Settings as Cog, ShieldCheck, Users, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Products = lazy(() => import('./pages/Products'));
 const ProductEditor = lazy(() => import('./pages/ProductEditor'));
+const SourcingAgent = lazy(() => import('./pages/SourcingAgent'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const Orders = lazy(() => import('./pages/Orders'));
 const OrderDetail = lazy(() => import('./pages/OrderDetail'));
@@ -22,6 +23,7 @@ const NAV = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, perm: 'reports:read', end: true },
   { to: '/admin/orders', label: 'Orders', icon: ClipboardList, perm: 'orders:read' },
   { to: '/admin/products', label: 'Products', icon: Package, perm: 'products:read' },
+  { to: '/admin/sourcing-agent', label: 'Sourcing Agent', icon: Bot, perm: 'products:read' },
   { to: '/admin/inventory', label: 'Inventory', icon: Boxes, perm: 'inventory:read' },
   { to: '/admin/customers', label: 'Customers', icon: Users, perm: 'customers:read' },
   { to: '/admin/catalog', label: 'Categories & sizes', icon: FolderTree, perm: 'products:read' },
@@ -82,6 +84,7 @@ export default function AdminApp() {
             <Route path="products" element={guard('products:read', <Products />)} />
             <Route path="products/new" element={guard('products:write', <ProductEditor />)} />
             <Route path="products/:id" element={guard('products:write', <ProductEditor />)} />
+            <Route path="sourcing-agent" element={guard('products:read', <SourcingAgent />)} />
             <Route path="inventory" element={guard('inventory:read', <Inventory />)} />
             <Route path="customers" element={guard('customers:read', <Customers />)} />
             <Route path="catalog" element={guard('products:read', <Catalog />)} />
