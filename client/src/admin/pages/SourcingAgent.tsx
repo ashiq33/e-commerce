@@ -162,6 +162,15 @@ export default function SourcingAgent() {
     onError: (e) => setMsg({ kind: 'error', text: errorMessage(e) }),
   });
 
+  const runNow = useMutation({
+    mutationFn: () => api<{ triggered: boolean; message: string }>('/admin/sourcing/trigger-github', { method: 'POST' }),
+    onSuccess: (res) => {
+      setMsg({ kind: 'success', text: res.message });
+      setTimeout(refresh, 60_000);
+    },
+    onError: (e) => setMsg({ kind: 'error', text: errorMessage(e) }),
+  });
+
   const patchCandidate = useMutation({
     mutationFn: (v: { id: string; body: Record<string, unknown> }) => api(`/admin/sourcing/candidates/${v.id}`, { method: 'PATCH', body: v.body }),
     onSuccess: () => {
@@ -321,14 +330,9 @@ export default function SourcingAgent() {
             >
               {s.config.isPaused ? <><Play className="mr-1 h-4 w-4" /> Resume</> : <><Pause className="mr-1 h-4 w-4" /> Pause</>}
             </Button>
-            <a
-              href="https://github.com/ashiq33/e-commerce/actions/workflows/sourcing-agent-cron.yml"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1 bg-charcoal px-3 text-xs font-medium text-ivory hover:bg-charcoal/90"
-            >
-              <RefreshCw className="h-4 w-4" /> Run on GitHub Actions
-            </a>
+            <Button size="sm" onClick={() => runNow.mutate()} disabled={runNow.isPending}>
+              <RefreshCw className={`mr-1 h-4 w-4 ${runNow.isPending ? 'animate-spin' : ''}`} /> Run now
+            </Button>
           </>
         )}
       </PageHeader>
