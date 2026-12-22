@@ -702,9 +702,14 @@ export default function SourcingAgent() {
               >
                 Cancel
               </Button>
-              <Button size="sm" onClick={handleSaveDraft} disabled={patchCandidate.isPending}>
-                {patchCandidate.isPending ? 'Saving…' : 'Save changes'}
-              </Button>
+              <a
+  href="https://github.com/ashiq33/e-commerce/actions/workflows/sourcing-agent-cron.yml"
+  target="_blank"
+  rel="noreferrer"
+  className="inline-flex h-9 items-center gap-1 bg-charcoal px-3 text-xs font-medium text-ivory hover:bg-charcoal/90"
+>
+  <RefreshCw className="h-4 w-4" /> Run on GitHub Actions
+</a>
             </div>
           </div>
         </div>
