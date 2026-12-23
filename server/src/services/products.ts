@@ -11,6 +11,7 @@ import { rankProducts } from './search';
 import { destroyImages } from './upload';
 
 const SALES_STATUSES = ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'] as const;
+const TX_OPTS = { maxWait: 10_000, timeout: 60_000 };
 
 async function categoryIdsFor(slug: string) {
   const rows = await prisma.category.findMany({
@@ -191,30 +192,46 @@ async function syncImages(tx: Tx, productId: string, images: ProductInput['image
 
 const skuPart = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '');
 
-async function freeVariantSku(tx: Tx, base: string): Promise<string> {
+function reserveVariantSku(taken: Set<string>, base: string): string {
   let sku = base;
   let n = 1;
-  while (await tx.productVariant.findUnique({ where: { sku }, select: { id: true } })) {
+  while (taken.has(sku)) {
     n += 1;
     sku = `${base}-${n}`;
   }
+  taken.add(sku);
   return sku;
 }
 
 async function syncVariants(tx: Tx, product: { id: string; sku: string }, variants: ProductInput['variants'], userId?: string) {
   const existing = await tx.productVariant.findMany({ where: { productId: product.id }, include: { inventory: true } });
   const existingMap = new Map(existing.map((e) => [e.id, e]));
-  const colorIds = variants.map((v) => v.colorId).filter((c): c is string => !!c);
-  const colors = await tx.color.findMany({ where: { id: { in: colorIds } } });
+  const colorIds = [...new Set(variants.map((v) => v.colorId).filter((c): c is string => !!c))];
+  const colors = colorIds.length ? await tx.color.findMany({ where: { id: { in: colorIds } } }) : [];
   const colorName = new Map(colors.map((c) => [c.id, c.name]));
 
+  // Single batch lookup for removed variants used in past orders
   const keep = new Set(variants.filter((v) => v.id).map((v) => v.id!));
-  for (const ex of existing) {
-    if (keep.has(ex.id)) continue;
-    const used = await tx.orderItem.count({ where: { variantId: ex.id } });
-    if (used > 0) await tx.productVariant.update({ where: { id: ex.id }, data: { isActive: false } });
-    else await tx.productVariant.delete({ where: { id: ex.id } });
+  const removedIds = existing.filter((ex) => !keep.has(ex.id)).map((ex) => ex.id);
+  if (removedIds.length) {
+    const usedRows = await tx.orderItem.findMany({
+      where: { variantId: { in: removedIds } },
+      select: { variantId: true },
+      distinct: ['variantId'],
+    });
+    const usedSet = new Set(usedRows.map((r) => r.variantId).filter((x): x is string => !!x));
+    const toArchive = removedIds.filter((rid) => usedSet.has(rid));
+    const toDelete = removedIds.filter((rid) => !usedSet.has(rid));
+    if (toArchive.length) await tx.productVariant.updateMany({ where: { id: { in: toArchive } }, data: { isActive: false } });
+    if (toDelete.length) await tx.productVariant.deleteMany({ where: { id: { in: toDelete } } });
   }
+
+  // Single batch lookup for all SKUs matching this product's SKU prefix
+  const existingSkus = await tx.productVariant.findMany({
+    where: { sku: { startsWith: product.sku } },
+    select: { sku: true },
+  });
+  const takenSkus = new Set(existingSkus.map((r) => r.sku));
 
   for (const [idx, v] of variants.entries()) {
     const current = v.id ? existingMap.get(v.id) : undefined;
@@ -224,13 +241,21 @@ async function syncVariants(tx: Tx, product: { id: string; sku: string }, varian
         data: { sizeLabel: v.sizeLabel, colorId: v.colorId, price: v.price, isActive: v.isActive, sortOrder: idx },
       });
       const have = current.inventory?.quantity ?? 0;
-      if (have !== v.stock) await changeStock(tx, { variantId: current.id, delta: v.stock - have, type: 'ADJUSTMENT', reason: 'Edited in product form', userId });
+      if (have !== v.stock) {
+        await changeStock(tx, { variantId: current.id, delta: v.stock - have, type: 'ADJUSTMENT', reason: 'Edited in product form', userId });
+      }
     } else {
-      const base = [product.sku, v.sizeLabel ? skuPart(v.sizeLabel) : null, v.colorId ? skuPart(colorName.get(v.colorId) ?? '') : null].filter(Boolean).join('-');
+      const base = [
+        product.sku,
+        v.sizeLabel ? skuPart(v.sizeLabel) : null,
+        v.colorId ? skuPart(colorName.get(v.colorId) ?? '') : null,
+      ]
+        .filter(Boolean)
+        .join('-');
       const created = await tx.productVariant.create({
         data: {
           productId: product.id,
-          sku: await freeVariantSku(tx, base),
+          sku: reserveVariantSku(takenSkus, base),
           sizeLabel: v.sizeLabel,
           colorId: v.colorId,
           price: v.price,
@@ -239,7 +264,9 @@ async function syncVariants(tx: Tx, product: { id: string; sku: string }, varian
           inventory: { create: { quantity: 0 } },
         },
       });
-      if (v.stock > 0) await changeStock(tx, { variantId: created.id, delta: v.stock, type: 'INITIAL', reason: 'Initial stock', userId });
+      if (v.stock > 0) {
+        await changeStock(tx, { variantId: created.id, delta: v.stock, type: 'INITIAL', reason: 'Initial stock', userId });
+      }
     }
   }
 }
@@ -252,7 +279,7 @@ export async function createProduct(input: ProductInput, userId?: string) {
     await syncImages(tx, product.id, input.images);
     await syncVariants(tx, product, input.variants, userId);
     return product;
-  });
+  }, TX_OPTS);
   await audit(userId, 'product.create', 'Product', created.id, { name: created.name, sku: created.sku });
   return getAdminProduct(created.id);
 }
@@ -274,7 +301,7 @@ export async function updateProduct(id: string, input: ProductInput, userId?: st
     const removed = await syncImages(tx, product.id, input.images);
     await syncVariants(tx, product, input.variants, userId);
     return removed;
-  });
+  }, TX_OPTS);
   await destroyImages(removedPublicIds);
   await audit(userId, 'product.update', 'Product', id, { name: input.name });
   return getAdminProduct(id);
