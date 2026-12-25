@@ -6,6 +6,7 @@ import { Img } from '@/components/Img';
 import { PriceTag } from '@/components/PriceTag';
 import { ProductGrid } from '@/components/ProductCard';
 import { Badge, Button, Skeleton } from '@/components/ui';
+import { WatermarkOverlay } from '@/components/WatermarkOverlay';
 import { useCart } from '@/context/CartContext';
 import { useSettings } from '@/hooks/queries';
 import { readViewed, rememberViewed } from '@/hooks/useRecent';
@@ -203,6 +204,7 @@ function ProductGallery({
                     transformOrigin: origin,
                   }}
                 />
+                {!isSizeChartImage(im.alt) && <WatermarkOverlay variant="center" />}
               </div>
             );
           })}
@@ -217,7 +219,7 @@ function ProductGallery({
                 prev();
               }}
               aria-label="Previous image"
-              className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:left-3 sm:h-10 sm:w-10"
+              className="absolute left-2 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:left-3 sm:h-10 sm:w-10"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -228,16 +230,16 @@ function ProductGallery({
                 next();
               }}
               aria-label="Next image"
-              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:right-3 sm:h-10 sm:w-10"
+              className="absolute right-2 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-charcoal shadow-md backdrop-blur-sm transition hover:bg-white active:scale-95 sm:right-3 sm:h-10 sm:w-10"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
 
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-charcoal/75 px-2.5 py-0.5 text-[11px] font-medium text-ivory backdrop-blur-sm sm:bottom-3 sm:right-3 sm:py-1 sm:text-xs">
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 z-20 rounded-full bg-charcoal/75 px-2.5 py-0.5 text-[11px] font-medium text-ivory backdrop-blur-sm sm:bottom-3 sm:right-3 sm:py-1 sm:text-xs">
               {index + 1} / {count}
             </span>
 
-            <div className="absolute bottom-2.5 left-1/2 flex max-w-[60%] -translate-x-1/2 items-center gap-1.5 overflow-hidden rounded-full bg-charcoal/40 px-2.5 py-1.5 backdrop-blur-sm sm:hidden">
+            <div className="absolute bottom-2.5 left-1/2 z-20 flex max-w-[60%] -translate-x-1/2 items-center gap-1.5 overflow-hidden rounded-full bg-charcoal/40 px-2.5 py-1.5 backdrop-blur-sm sm:hidden">
               {images.map((im, i) => (
                 <button
                   key={im.id}
