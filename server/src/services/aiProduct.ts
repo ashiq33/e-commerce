@@ -4,7 +4,7 @@ import { AppError } from '../utils/errors';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-const MODEL = 'gemini-2.5-flash';
+const MODEL = 'gemini-3.5-flash-lite';
 
 export interface GeneratedProductDetails {
   name: string;
@@ -151,7 +151,6 @@ export async function generateProductDetailsFromImage(input: {
       ],
       config: {
         responseMimeType: 'application/json',
-        thinkingConfig: { thinkingBudget: 0 },
         responseSchema: {
           type: Type.OBJECT,
           required: ['name', 'category', 'shortDescription', 'description', 'tags', 'attributes'],
