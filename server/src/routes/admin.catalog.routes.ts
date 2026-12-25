@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { generateProductDetailsFromImage } from '../services/aiProduct';
 import { Router } from 'express';
 import { prisma } from '../config/prisma';
 import { requirePermission } from '../middleware/auth';
@@ -175,5 +177,17 @@ r.delete('/size-systems/:id', ...requirePermission('catalog:write'), asyncHandle
   await prisma.sizeSystem.delete({ where: { id: req.params.id } });
   res.json({ ok: true });
 }));
+const aiGenerateSchema = z.object({
+  imageUrl: z.string().url().max(2000).optional(),
+  imageBase64: z.string().max(7_500_000).optional(),
+  mimeType: z.string().max(100).optional(),
+}).refine((d) => Boolean(d.imageUrl || (d.imageBase64 && d.mimeType)), {
+  message: 'Upload an image before running AI auto-fill',
+});
 
+r.post('/generate-product-details', requirePermission('products:write'), asyncHandler(async (req, res) => {
+  const input = aiGenerateSchema.parse(req.body);
+  const details = await generateProductDetailsFromImage(input);
+  res.json(details);
+}));
 export default r;
