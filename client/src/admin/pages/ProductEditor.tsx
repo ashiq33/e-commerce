@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   Layers,
+  Loader2,
   Package,
   Plus,
   Search,
@@ -138,7 +139,7 @@ function CollapsibleSection({
   children: React.ReactNode;
 }) {
   return (
-    <Card className="p-0 overflow-hidden">
+    <Card className="overflow-hidden p-0">
       <button
         type="button"
         onClick={onToggle}
@@ -185,7 +186,6 @@ export default function ProductEditor() {
     enabled: !!id,
   });
 
-  // Core form fields
   const [f, setF] = useState({
     name: '',
     slug: '',
@@ -206,11 +206,9 @@ export default function ProductEditor() {
     seoDescription: '',
   });
 
-  // Variants & images
   const [variants, setVariants] = useState<VariantRow[]>([{ ...blankVariant() }]);
   const [images, setImages] = useState<ImageRow[]>([]);
 
-  // Extra colours created inline during this session
   const [extraColors, setExtraColors] = useState<ColorOpt[]>([]);
   const colorOpts = useMemo(() => {
     const map = new Map<string, ColorOpt>();
@@ -221,7 +219,6 @@ export default function ProductEditor() {
 
   const colorMap = useMemo(() => new Map(colorOpts.map((c) => [c.id, c])), [colorOpts]);
 
-  // Colour & size selection builder state
   const [selectedColorIds, setSelectedColorIds] = useState<string[]>([]);
   const [colorSearch, setColorSearch] = useState('');
   const [customColorName, setCustomColorName] = useState('');
@@ -232,11 +229,9 @@ export default function ProductEditor() {
   const [customSizeInput, setCustomSizeInput] = useState('');
   const [presetId, setPresetId] = useState('');
 
-  // Smart defaults for generation
   const [defaultStock, setDefaultStock] = useState('10');
   const [defaultPriceOverride, setDefaultPriceOverride] = useState('');
 
-  // Variant table filtering & bulk editing
   const [varSearch, setVarSearch] = useState('');
   const [varFilterColor, setVarFilterColor] = useState('ALL');
   const [varFilterSize, setVarFilterSize] = useState('ALL');
@@ -247,11 +242,9 @@ export default function ProductEditor() {
   const [copyFromColor, setCopyFromColor] = useState('');
   const [copyToColor, setCopyToColor] = useState('');
 
-  // Colour-specific image manager
   const [activeImageTab, setActiveImageTab] = useState<string>('ALL');
   const [dragKey, setDragKey] = useState<string | null>(null);
 
-  // Collapsible sections (1–5 & 8 open by default for fast workflow)
   const [sections, setSections] = useState({
     basic: true,
     pricing: true,
@@ -266,7 +259,6 @@ export default function ProductEditor() {
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
 
-  // Hydrate existing product
   useEffect(() => {
     const p = existing.data;
     if (!p) return;
@@ -321,7 +313,7 @@ export default function ProductEditor() {
   const flashInfo = (msg: string) => {
     setErr('');
     setInfo(msg);
-    window.setTimeout(() => setInfo((cur) => (cur === msg ? '' : cur)), 4000);
+    window.setTimeout(() => setInfo((cur) => (cur === msg ? '' : cur)), 4500);
   };
 
   const move = <T,>(arr: T[], i: number, d: number): T[] => {
@@ -332,7 +324,6 @@ export default function ProductEditor() {
     return c;
   };
 
-  // ---------------- Colour helpers ----------------
   const toggleColor = (colorId: string) => {
     setSelectedColorIds((prev) =>
       prev.includes(colorId) ? prev.filter((x) => x !== colorId) : [...prev, colorId],
@@ -384,7 +375,6 @@ export default function ProductEditor() {
     return colorOpts.filter((c) => c.name.toLowerCase().includes(q) || c.hex.toLowerCase().includes(q));
   }, [colorOpts, colorSearch]);
 
-  // ---------------- Size helpers ----------------
   const addCustomSizes = () => {
     const parsed = customSizeInput
       .split(',')
@@ -422,9 +412,7 @@ export default function ProductEditor() {
     });
   };
 
-  // ---------------- Bulk variant generator ----------------
-  const comboCount =
-    (selectedColorIds.length || 1) * (selectedSizes.length || 1);
+  const comboCount = (selectedColorIds.length || 1) * (selectedSizes.length || 1);
 
   const generateVariants = () => {
     const colorsToUse = selectedColorIds.length ? selectedColorIds : [''];
@@ -476,7 +464,6 @@ export default function ProductEditor() {
     flashInfo(`Generated ${toAdd.length} new variant${toAdd.length === 1 ? '' : 's'}.`);
   };
 
-  // ---------------- Duplicate detection ----------------
   const duplicateKeys = useMemo(() => {
     const counts = new Map<string, number>();
     for (const v of variants) {
@@ -488,7 +475,6 @@ export default function ProductEditor() {
     return dups;
   }, [variants]);
 
-  // ---------------- Filtered variants & bulk actions ----------------
   const usedColorIds = useMemo(
     () => [...new Set(variants.map((v) => v.colorId).filter(Boolean))],
     [variants],
@@ -612,7 +598,6 @@ export default function ProductEditor() {
     }
   };
 
-  // ---------------- Image management ----------------
   const imageTabs = useMemo(() => {
     const ids = new Set<string>([
       ...selectedColorIds,
@@ -687,7 +672,6 @@ export default function ProductEditor() {
     });
   };
 
-  // ---------------- Computed inventory & pricing ----------------
   const baseSkuPreview = (f.sku.trim() || skuPart(f.name.slice(0, 8)) || 'LT-NEW').toUpperCase();
   const regNum = Number(f.regularPrice || 0);
   const saleNum = f.salePrice !== '' ? Number(f.salePrice) : null;
@@ -723,7 +707,6 @@ export default function ProductEditor() {
   const primaryPreviewImg =
     images.find((i) => !isSizeChart(i.alt))?.url ?? images[0]?.url ?? null;
 
-  // ---------------- Save mutation ----------------
   const save = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -777,6 +760,43 @@ export default function ProductEditor() {
     onError: (e) => setErr(errorMessage(e)),
   });
 
+  // AI Product Auto-Fill
+  const aiFill = useMutation({
+    mutationFn: async () => {
+      const targetImg = images.find((i) => !isSizeChart(i.alt)) ?? images[0];
+      if (!targetImg) throw new Error('Upload at least one product image first.');
+      return api<{
+        name: string;
+        category: string;
+        categoryId: string | null;
+        shortDescription: string;
+        description: string;
+        tags: string[];
+        attributes?: Record<string, string | undefined>;
+      }>('/admin/generate-product-details', {
+        method: 'POST',
+        body: { imageUrl: targetImg.url },
+      });
+    },
+    onSuccess: (d) => {
+      setF((prev) => ({
+        ...prev,
+        name: d.name || prev.name,
+        categoryId: d.categoryId || prev.categoryId,
+        shortDescription: d.shortDescription || prev.shortDescription,
+        description: d.description || prev.description,
+        tags: d.tags?.length ? d.tags.join(', ') : prev.tags,
+      }));
+      setSections((prev) => ({ ...prev, basic: true }));
+      flashInfo(
+        d.category
+          ? `AI filled product details (matched category: ${d.category}). Review and edit before saving.`
+          : 'AI filled product details. Review and edit before saving.',
+      );
+    },
+    onError: (e) => setErr(errorMessage(e)),
+  });
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
@@ -825,7 +845,6 @@ export default function ProductEditor() {
       <Notice>{err}</Notice>
       {info && <Notice kind="success">{info}</Notice>}
 
-      {/* Quick Progress Bar */}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="border border-charcoal/10 bg-white px-3 py-2.5">
           <p className="text-[11px] uppercase tracking-wider text-charcoal/50">Colours</p>
@@ -1004,7 +1023,7 @@ export default function ProductEditor() {
           )}
         </CollapsibleSection>
 
-        {/* 3. Colour & Size Selection + Generator */}
+        {/* 3. Colour & Size Selection */}
         <CollapsibleSection
           step={3}
           title="Colour & Size Selection"
@@ -1014,7 +1033,6 @@ export default function ProductEditor() {
           onToggle={() => toggleSection('builder')}
         >
           <div className="space-y-6">
-            {/* Quick Fashion Presets */}
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-charcoal/60">
                 Quick add common colours
@@ -1052,7 +1070,6 @@ export default function ProductEditor() {
               </div>
             </div>
 
-            {/* Searchable Existing DB Colours */}
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-charcoal/60">
@@ -1098,7 +1115,6 @@ export default function ProductEditor() {
               </div>
             </div>
 
-            {/* Inline Custom Colour Creator */}
             <div className="rounded border border-dashed border-charcoal/25 bg-white p-3">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-charcoal/60">
                 Add custom colour
@@ -1149,7 +1165,6 @@ export default function ProductEditor() {
               </div>
             </div>
 
-            {/* Selected Colour Chips */}
             {selectedColorIds.length > 0 && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
@@ -1193,7 +1208,6 @@ export default function ProductEditor() {
               </div>
             )}
 
-            {/* Sizes */}
             <div className="border-t border-charcoal/10 pt-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -1262,7 +1276,6 @@ export default function ProductEditor() {
               )}
             </div>
 
-            {/* Smart Defaults + Generate Button */}
             <div className="flex flex-wrap items-end justify-between gap-3 rounded bg-beige/60 p-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
@@ -1300,7 +1313,7 @@ export default function ProductEditor() {
           </div>
         </CollapsibleSection>
 
-        {/* 4. Variant Management (Spreadsheet Bulk Editor) */}
+        {/* 4. Variant Management */}
         <CollapsibleSection
           step={4}
           title="Variant Management"
@@ -1309,7 +1322,6 @@ export default function ProductEditor() {
           open={sections.variants}
           onToggle={() => toggleSection('variants')}
         >
-          {/* Filters */}
           <div className="mb-3 flex flex-wrap gap-2">
             <div className="relative min-w-[160px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-charcoal/40" />
@@ -1361,7 +1373,6 @@ export default function ProductEditor() {
             </Select>
           </div>
 
-          {/* Bulk Action Bar */}
           {selectedKeys.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded border border-gold bg-beige/70 p-3 text-xs">
               <span className="font-semibold">{selectedKeys.size} selected:</span>
@@ -1418,7 +1429,6 @@ export default function ProductEditor() {
             </div>
           )}
 
-          {/* Copy Colour Settings */}
           {usedColorIds.length >= 2 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded border border-charcoal/10 bg-beige/25 px-3 py-2 text-xs">
               <Copy className="h-3.5 w-3.5 text-charcoal/60" />
@@ -1460,7 +1470,6 @@ export default function ProductEditor() {
             </p>
           )}
 
-          {/* Spreadsheet Table */}
           <div className="overflow-x-auto rounded border border-charcoal/10">
             <table className="w-full min-w-[740px] text-sm">
               <thead className="bg-beige/50 text-left text-[11px] uppercase tracking-wider text-charcoal/60">
@@ -1634,16 +1643,15 @@ export default function ProductEditor() {
           </div>
         </CollapsibleSection>
 
-        {/* 5. Colour-Specific Image Manager */}
+        {/* 5. Colour-Specific Images + AI Auto-Fill */}
         <CollapsibleSection
           step={5}
           title="Colour-Specific Images"
-          subtitle="Pick a colour tab, upload photos directly for it, drag to reorder, or mark a Size chart"
+          subtitle="Upload photos per colour, auto-fill details with AI, drag to reorder, or mark a Size chart"
           badge={`${images.length} / ${MAX_IMAGES}`}
           open={sections.images}
           onToggle={() => toggleSection('images')}
         >
-          {/* Tabs */}
           <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1">
             <button
               type="button"
@@ -1695,7 +1703,29 @@ export default function ProductEditor() {
           </div>
 
           <div className="rounded border border-dashed border-charcoal/25 bg-beige/25 p-3">
-            <ImageUploader onUploaded={handleUploaded} />
+            <div className="flex flex-wrap items-center gap-3">
+              <ImageUploader onUploaded={handleUploaded} />
+              <Button
+                type="button"
+                variant="gold"
+                size="sm"
+                disabled={images.length === 0 || aiFill.isPending}
+                onClick={() => {
+                  setErr('');
+                  aiFill.mutate();
+                }}
+              >
+                {aiFill.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Analyzing photo…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" /> Auto-fill with AI
+                  </>
+                )}
+              </Button>
+            </div>
             <p className="mt-2 text-xs text-charcoal/60">
               {activeImageTab !== 'ALL' && activeImageTab !== 'GENERAL' ? (
                 <>
@@ -1992,7 +2022,6 @@ export default function ProductEditor() {
               </div>
             </div>
 
-            {/* Storefront Card Preview */}
             <div>
               <p className="mb-2 flex items-center gap-1 text-xs uppercase tracking-wider text-charcoal/50">
                 <Eye className="h-3.5 w-3.5" /> Card Preview
@@ -2053,7 +2082,6 @@ export default function ProductEditor() {
         </CollapsibleSection>
       </div>
 
-      {/* Sticky Bottom Save Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-charcoal/15 bg-ivory/95 px-4 py-3 backdrop-blur lg:left-60">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <p className="hidden text-xs text-charcoal/60 sm:block">
